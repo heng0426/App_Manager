@@ -1,2 +1,31 @@
-# App_Manager
-个人开发app管理器
+# App Manager
+
+面向 Windows 11 的个人自研桌面软件聚合控制中心，基于 **Tauri v2 + Rust + React 19 + Tailwind CSS v4 + Liquid Glass** 构建，编译产物为独立单文件 `AppManager.exe`。
+
+## 核心特性
+
+- **同级自研软件自动发现 + 任意本机 `.exe` 纳管**：自动扫描同级开发工作区中的标准 Tauri 桌面项目（如 `Agent_Rules`、`GlaRelay`、`GameSave_Manager`、`Package_Manager`），解析 `tauri.conf.json`、`Cargo.toml`、`.cargo/config.toml`、`package.json` 与 `HengSwDoc` 数据目录；支持手动添加任意本机 `.exe`，并在添加弹窗中快捷探测 `BrimDeck`、`Daozai` 一键导入。
+- **零侵入三态监控与窗口唤醒/智能关闭**：实时区分「运行中（前台）/ 后台托盘 / 未运行」，显示 PID、内存占用与运行时长；点击已运行应用直接 Win32 置顶恢复窗口防多开；支持按应用配置静默启动参数（预置 `GlaRelay` `--minimized`、`GameSave_Manager` `--silent`）；关闭时先发 `WM_CLOSE`，托盘常驻软件 2 秒未退自动温和结束进程，右键另提供「仅隐藏窗口」与「强制终止」。
+- **托盘常驻与全局快捷键**：关闭主窗默认最小化至系统托盘（设置可切换直接退出），托盘动态菜单支持直接启停/唤醒各软件；支持 `--minimized` 开机静默自启、单实例防多开，以及可自定义全局呼出快捷键（默认 `Alt+Space`，冲突时优雅降级提示）。
+- **场景分组与开机自启集中管控**：支持自定义场景分组（可按组设置静默拉起），一键启动或关闭整组软件；集中读写 Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启状态。
+- **开发构建联动与防清理独立部署**：自动对比仓库 Git 提交/工作区脏状态与已部署 `.exe` 编译时间，提示「待重编 / 待部署」；一键「重编并部署」自动停止占用的旧进程 → 后台执行构建并流式输出实时日志抽屉 → 原子覆盖部署至独立运行目录（默认 `D:\Tools\HengApps\`，与 `D:\Develop\Build` 物理隔离）→ 若构建前在运行则自动重启。
+- **轻量服务探活与 `HengSwDoc` 配置总管**：支持本地 TCP 端口探活（自动读取 `GlaRelay` 动态 `bridgePort`）；集中统计 `<Documents>\HengSwDoc\` 各软件配置并支持勾选导出 Zip、恢复前运行进程冲突拦截与恢复前自动保护快照。
+
+## 本地开发与构建
+
+```powershell
+# 安装前端依赖（缓存隔离至 D:\Develop\npm\cache）
+npm.cmd install
+
+# 运行前端类型校验与打包
+npm.cmd run build
+
+# 运行 Rust 单元测试（产物隔离至 D:\Develop\Build\cargo-target\App_Manager）
+npm.cmd run test:rust
+
+# 启动桌面端开发模式
+npm.cmd run tauri -- dev
+
+# 构建独立单文件 Release（输出至 D:\Develop\Build\cargo-target\App_Manager\release\AppManager.exe）
+npm.cmd run tauri -- build --no-bundle
+```

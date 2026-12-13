@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  FolderOpen,
+  Keyboard,
+  Monitor,
+  Moon,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sun,
+} from 'lucide-react';
+import { Switch } from '@/components/liquid-glass/controls/Switch';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import { GlassCard } from '@/components/liquid-glass/glass-card';
+import { GlassInput } from '@/components/liquid-glass/glass-input';
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
+import { pickFolder } from '@/lib/api';
+import type { AppSettings, CloseBehavior, ThemeMode } from '@/types';
+
+interface SettingsViewProps {
+  appVersion: string;
+  settings: AppSettings;
+  hotkeyConflict: string | null;
+  selfDataDir: string;
+  isDark: boolean;
+  onSaveSettings: (next: AppSettings) => Promise<void>;
+  onRescan: () => Promise<void>;
+  onRestoreHidden: () => Promise<void>;
+  onOpenPath: (path: string) => void;
+}
+
+function formatKeyEventToShortcut(e: KeyboardEvent<HTMLButtonElement>): string | null {
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+
+  const key = e.key;
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(key)) return null;
+  if (mods.length === 0) return null;
+
+  let main = key;
+  if (key === ' ') main = 'Space';
+  else if (key.length === 1) main = key.toUpperCase();
+  else if (key === 'Escape') return null;
+
+  return [...mods, main].join('+');
+}
+
+export function SettingsView({
+  appVersion,
+  settings,
+  hotkeyConflict,
+  selfDataDir,
+  isDark,
+  onSaveSettings,
+  onRescan,
+  onRestoreHidden,
+  onOpenPath,
+}: SettingsViewProps) {
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [recordingKey, setRecordingKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const prevSettingsRef = useRef<AppSettings>(settings);
+  const settingsKey = JSON.stringify(settings);
+
+  useEffect(() => {
+    const prev = prevSettingsRef.current;
+    prevSettingsRef.current = settings;
+    setDraft((curr) => ({
+      workspaceRoot:
+        curr.workspaceRoot === prev.workspaceRoot ? settings.workspaceRoot : curr.workspaceRoot,
+      deployRoot: curr.deployRoot === prev.deployRoot ? settings.deployRoot : curr.deployRoot,
+      theme: curr.theme === prev.theme ? settings.theme : curr.theme,
+      closeBehavior:
+        curr.closeBehavior === prev.closeBehavior ? settings.closeBehavior : curr.closeBehavior,
+      globalHotkey:
+        curr.globalHotkey === prev.globalHotkey ? settings.globalHotkey : curr.globalHotkey,
+      autostartEnabled:
+        curr.autostartEnabled === prev.autostartEnabled
+          ? settings.autostartEnabled
+          : curr.autostartEnabled,
+      viewMode: curr.viewMode === prev.viewMode ? settings.viewMode : curr.viewMode,
+    }));
+  }, [settingsKey]);
+
+  const theme = isDark ? 'dark' : 'light';
+  const dirty = JSON.stringify(draft) !== settingsKey;
+
+  const commit = async (next: AppSettings) => {
+    setSaving(true);
+    try {
+      await onSaveSettings(next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitImmediate = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    void commit({ ...settings, [key]: value });
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-y-auto px-5 py-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[17px] font-semibold tracking-tight">全局设置</h2>
+        <div className="flex items-center gap-2">
+          <GlassButton
+            size="sm"
+            onClick={() => void onRescan()}
+            icon={<RefreshCw />}
+            iconPosition="start"
+            className="px-3!"
+          >
+            重扫同级项目
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            disabled={!dirty || saving}
+            onClick={() => void commit(draft)}
+            icon={<Save />}
+            iconPosition="start"
+            className="bg-[#007AFF] px-4! text-white disabled:opacity-45"
+          >
+            {saving ? '保存中…' : '保存设置'}
+          </GlassButton>
+        </div>
+      </div>
+
+      <div className="mt-4 max-w-3xl space-y-4 pb-8">
+        {/* Appearance & Behavior */}
+        <GlassCard className="space-y-4 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[14px] font-medium">界面外观</span>
+            <GlassTabs<ThemeMode>
+              aria-label="主题模式"
+              size="sm"
+              value={draft.theme}
+              onValueChange={(val) => commitImmediate('theme', val)}
+              highlightClassName="bg-white dark:bg-[#232A38]"
+              options={[
+                { value: 'system', label: '跟随系统', icon: <Monitor /> },
+                { value: 'light', label: '浅色', icon: <Sun /> },
+                { value: 'dark', label: '深色', icon: <Moon /> },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.07]">
+            <span className="text-[14px] font-medium">关闭主窗口时</span>
+            <GlassTabs<CloseBehavior>
+              aria-label="关闭窗口行为"
+              size="sm"
+              value={draft.closeBehavior}
+              onValueChange={(val) => commitImmediate('closeBehavior', val)}
+              highlightClassName="bg-white dark:bg-[#232A38]"
+              options={[
+                { value: 'minimizeToTray', label: '最小化到系统托盘' },
+                { value: 'exit', label: '直接退出' },
+              ]}
+            />
+          </div>
+
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3.5 dark:border-white/[0.07]">
+            <div>
+              <div className="text-[14px] font-medium">App Manager 开机静默自启</div>
+              <div className="text-[12px] text-[#7D8796]">以 `--minimized` 静默驻留托盘</div>
+            </div>
+            <Switch
+              size="sm"
+              theme={theme}
+              label=""
+              checked={draft.autostartEnabled}
+              onChange={(checked) => commitImmediate('autostartEnabled', checked)}
+            />
+          </div>
+
+          <div className="space-y-2 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.07]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-medium">全局呼出快捷键</div>
+                <div className="text-[12px] text-[#7D8796]">随时切换主窗口显示或隐藏</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRecordingKey(true)}
+                  onBlur={() => setRecordingKey(false)}
+                  onKeyDown={(e) => {
+                    if (!recordingKey) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      setRecordingKey(false);
+                      return;
+                    }
+                    const combo = formatKeyEventToShortcut(e);
+                    if (combo) {
+                      setRecordingKey(false);
+                      commitImmediate('globalHotkey', combo);
+                    }
+                  }}
+                  className={`inline-flex h-8 min-w-[130px] cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12px] font-medium transition ${
+                    recordingKey
+                      ? 'border-[#007AFF] bg-[#007AFF]/15 text-[#007AFF]'
+                      : 'border-black/[0.1] bg-white/75 dark:border-white/[0.15] dark:bg-white/[0.08]'
+                  }`}
+                >
+                  <Keyboard className="h-3.5 w-3.5" />
+                  {recordingKey
+                    ? '请按下组合键…'
+                    : draft.globalHotkey || '未启用'}
+                </button>
+                {draft.globalHotkey && (
+                  <GlassButton
+                    size="sm"
+                    onClick={() => commitImmediate('globalHotkey', '')}
+                    className="px-3!"
+                  >
+                    关闭
+                  </GlassButton>
+                )}
+              </div>
+            </div>
+
+            {hotkeyConflict && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200">
+                {hotkeyConflict}
+              </div>
+            )}
+          </div>
+        </GlassCard>
+
+        {/* Paths */}
+        <GlassCard className="space-y-3.5 rounded-2xl p-4">
+          <label className="block space-y-1.5">
+            <span className="text-[13px] font-medium">同级开发工作区根目录（自动扫描 Tauri 项目）</span>
+            <div className="flex gap-2">
+              <GlassInput
+                size="sm"
+                value={draft.workspaceRoot}
+                onValueChange={(v) => setDraft({ ...draft, workspaceRoot: v })}
+                className="flex-1 font-mono-code"
+              />
+              <GlassButton
+                size="sm"
+                onClick={async () => {
+                  const dir = await pickFolder(draft.workspaceRoot);
+                  if (dir) setDraft({ ...draft, workspaceRoot: dir });
+                }}
+                className="px-3.5!"
+              >
+                选择目录
+              </GlassButton>
+            </div>
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-[13px] font-medium">独立部署运行目录（与 D:\Develop\Build 隔离）</span>
+            <div className="flex gap-2">
+              <GlassInput
+                size="sm"
+                value={draft.deployRoot}
+                onValueChange={(v) => setDraft({ ...draft, deployRoot: v })}
+                className="flex-1 font-mono-code"
+              />
+              <GlassButton
+                size="sm"
+                onClick={async () => {
+                  const dir = await pickFolder(draft.deployRoot);
+                  if (dir) setDraft({ ...draft, deployRoot: dir });
+                }}
+                className="px-3.5!"
+              >
+                选择目录
+              </GlassButton>
+            </div>
+          </label>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium">App Manager 自身数据目录</div>
+              <div className="truncate font-mono-code text-[11px] text-[#7D8796]">
+                {selfDataDir}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <GlassButton
+                size="sm"
+                onClick={() => void onRestoreHidden()}
+                icon={<RotateCcw />}
+                iconPosition="start"
+                className="px-3!"
+              >
+                恢复已隐藏项目
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                onClick={() => onOpenPath(selfDataDir)}
+                icon={<FolderOpen />}
+                iconPosition="start"
+                className="px-3!"
+              >
+                打开目录
+              </GlassButton>
+            </div>
+          </div>
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-[12px] text-[#7D8796] dark:border-white/[0.07]">
+            <span>当前版本</span>
+            <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 font-mono-code font-medium text-[#3A3F4B] tabular-nums dark:bg-white/[0.08] dark:text-[#D1DAE8]">
+              V{appVersion}
+            </span>
+          </div>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}

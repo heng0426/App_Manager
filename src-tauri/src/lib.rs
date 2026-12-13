@@ -1,0 +1,232 @@
+pub mod autostart_mgr;
+pub mod commands;
+pub mod discovery;
+pub mod git_build;
+pub mod heng_backup;
+pub mod hotkey;
+pub mod icon_extractor;
+pub mod models;
+pub mod paths;
+pub mod probe;
+pub mod process_mgr;
+pub mod storage;
+pub mod tray;
+
+use crate::commands::{refresh_and_emit_dashboard, AppState};
+use crate::discovery::{discover_tauri_apps, merge_discovered_apps};
+use crate::hotkey::apply_global_hotkey;
+use crate::models::{CloseBehavior, ThemeMode};
+use crate::paths::{resolve_data_dir, resolve_heng_doc_root};
+use crate::storage::{load_config, save_config};
+use crate::tray::{init_tray, show_main_window};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+
+#[cfg(target_os = "windows")]
+fn refresh_windows_non_client_frame(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    const RDW_INVALIDATE: u32 = 0x0001;
+    const RDW_UPDATENOW: u32 = 0x0100;
+    const RDW_FRAME: u32 = 0x0400;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            hwnd_insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            uflags: u32,
+        ) -> i32;
+        fn RedrawWindow(
+            hwnd: *mut c_void,
+            lprc_update: *const c_void,
+            hrgn_update: *mut c_void,
+            flags: u32,
+        ) -> i32;
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let raw = hwnd.0 as *mut c_void;
+            SetWindowPos(
+                raw,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            RedrawWindow(
+                raw,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn refresh_windows_non_client_frame(_window: &tauri::WebviewWindow) {}
+
+pub fn apply_window_theme(app: &tauri::AppHandle, theme: ThemeMode) {
+    if let Some(window) = app.get_webview_window("main") {
+        let native_theme = match theme {
+            ThemeMode::Light => Some(tauri::Theme::Light),
+            ThemeMode::Dark => Some(tauri::Theme::Dark),
+            ThemeMode::System => None,
+        };
+        let _ = window.set_theme(native_theme);
+        refresh_windows_non_client_frame(&window);
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let heng_doc_root = resolve_heng_doc_root().expect("无法获取系统文档目录");
+    let data_dir = resolve_data_dir().expect("无法解析 App Manager 数据目录");
+    let mut initial_config = load_config(&data_dir).unwrap_or_default();
+
+    // Auto-discover sibling Tauri apps on startup without clobbering user customizations.
+    let ws_root = PathBuf::from(&initial_config.settings.workspace_root);
+    let deploy_root = PathBuf::from(&initial_config.settings.deploy_root);
+    let discovered = discover_tauri_apps(&ws_root, &deploy_root, &heng_doc_root);
+    if merge_discovered_apps(&mut initial_config, discovered) || !paths::config_file_path(&data_dir).is_file() {
+        let _ = save_config(&data_dir, &initial_config);
+    }
+
+    let initial_theme = initial_config.settings.theme;
+    let initial_hotkey = initial_config.settings.global_hotkey.clone();
+    let minimize_on_close = Arc::new(AtomicBool::new(
+        initial_config.settings.close_behavior == CloseBehavior::MinimizeToTray,
+    ));
+    let start_minimized = std::env::args().any(|a| a == "--minimized" || a == "--silent");
+
+    let app_state = AppState::new(
+        initial_config,
+        data_dir,
+        heng_doc_root,
+        minimize_on_close.clone(),
+    );
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(app_state)
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            apply_window_theme(&handle, initial_theme);
+
+            // Register global shortcut gracefully (never panic on Alt+Space conflict).
+            let conflict = apply_global_hotkey(&handle, &initial_hotkey);
+            {
+                let state = handle.state::<AppState>();
+                *state.hotkey_conflict.write().unwrap() = conflict;
+            }
+
+            // Initialize system tray with initial snapshot.
+            let init_snap = handle.state::<AppState>().build_snapshot(true);
+            let _ = init_tray(&handle, &init_snap);
+
+            if !start_minimized {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+
+            // Adaptive background poller: 1.5s when main window is visible, 5s when hidden in tray.
+            let poll_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick_count: u64 = 0;
+                loop {
+                    let visible = poll_handle
+                        .get_webview_window("main")
+                        .and_then(|w| w.is_visible().ok())
+                        .unwrap_or(false);
+                    let delay = if visible {
+                        Duration::from_millis(1500)
+                    } else {
+                        Duration::from_secs(5)
+                    };
+                    tokio::time::sleep(delay).await;
+                    tick_count = tick_count.wrapping_add(1);
+                    // Refresh Git/mtime cache roughly every ~30s while visible so external commits show up automatically.
+                    if visible && tick_count % 20 == 0 {
+                        if let Some(st) = poll_handle.try_state::<AppState>() {
+                            st.invalidate_git_cache();
+                        }
+                    }
+                    let _ = refresh_and_emit_dashboard(&poll_handle).await;
+                }
+            });
+
+            Ok(())
+        })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if minimize_on_close.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_dashboard,
+            commands::rescan_workspace,
+            commands::get_quick_import_candidates,
+            commands::add_manual_app,
+            commands::update_app,
+            commands::remove_app,
+            commands::restore_hidden_apps,
+            commands::reorder_apps,
+            commands::launch_or_focus_app,
+            commands::hide_app_window,
+            commands::close_app,
+            commands::force_kill_app,
+            commands::close_apps_batch,
+            commands::deploy_app_now,
+            commands::deploy_all_built,
+            commands::start_build_and_deploy,
+            commands::cancel_build,
+            commands::inspect_git_changes,
+            commands::commit_git_changes,
+            commands::save_group,
+            commands::delete_group,
+            commands::launch_group,
+            commands::close_group,
+            commands::toggle_app_autostart,
+            commands::update_settings,
+            commands::list_heng_docs,
+            commands::export_heng_docs,
+            commands::inspect_heng_backup,
+            commands::restore_heng_backup,
+            commands::open_path_in_explorer,
+            commands::open_external_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running App Manager");
+}
