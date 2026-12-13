@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Copy, Minus, RefreshCw, Square, Terminal, X } from 'lucide-react';
+import appIconUrl from '../../src-tauri/icons/128x128.png';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import {
   GlassButtonGroup,
@@ -51,22 +52,13 @@ export function TitleBar({
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-black/[0.07] bg-[#EEF2F7]/80 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#0B0E14]/82">
       <div className="flex h-[50px] w-full items-center px-3.5 select-none">
-        <div data-tauri-drag-region className="flex shrink-0 items-center gap-2.5">
-          <div
-            data-tauri-drag-region
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-br from-[#0A84FF] via-[#3B6EFF] to-[#5E5CE6] shadow-xs"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="pointer-events-none h-4 w-4 text-white"
-              fill="none"
-            >
-              <rect x="4" y="4" width="6.5" height="6.5" rx="2" fill="currentColor" fillOpacity="0.95" />
-              <rect x="13.5" y="4" width="6.5" height="6.5" rx="2" fill="#7BF5D4" />
-              <rect x="4" y="13.5" width="6.5" height="6.5" rx="2" fill="currentColor" fillOpacity="0.72" />
-              <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2" fill="currentColor" fillOpacity="0.95" />
-            </svg>
-          </div>
+        <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
+          <img
+            src={appIconUrl}
+            alt="App Manager"
+            draggable={false}
+            className="pointer-events-none h-8 w-8 shrink-0 object-contain select-none"
+          />
           <span
             data-tauri-drag-region
             className="text-[14px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F3F5F9]"

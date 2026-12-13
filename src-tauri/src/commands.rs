@@ -4,7 +4,8 @@ use crate::discovery::{
     resolve_effective_exe_path,
 };
 use crate::git_build::{
-    current_head_commit, inspect_git_build_info, BuildRegistry, CREATE_NO_WINDOW,
+    commit_and_optionally_push, current_head_commit, inspect_git_build_info,
+    inspect_git_repo_status, BuildRegistry, CREATE_NO_WINDOW,
 };
 use crate::heng_backup::{
     export_heng_doc_zip, inspect_backup_zip, list_heng_doc_summaries, restore_backup_zip,
@@ -14,8 +15,9 @@ use crate::icon_extractor::resolve_app_icon_data_url;
 use crate::models::{
     AppConfig, AppGroup, AppSettings, AppSourceKind, BackupExportResult, BackupInspectResult,
     BatchActionReport, BuildLogEvent, BuildStage, BuildTaskSummary, CloseBehavior,
-    DashboardSnapshot, GitBuildInfo, HengDocSummary, ManagedApp, ManagedAppView, ManualAppInput,
-    QuickImportCandidate, RestoreResult, RunState, RuntimeInfo, UpdateAppInput,
+    DashboardSnapshot, GitBuildInfo, GitCommitResult, GitRepoStatus, HengDocSummary, ManagedApp,
+    ManagedAppView, ManualAppInput, QuickImportCandidate, RestoreResult, RunState, RuntimeInfo,
+    UpdateAppInput,
 };
 use crate::paths::normalize_path_key;
 use crate::probe::probe_app_service;
@@ -1275,6 +1277,68 @@ pub async fn restore_heng_backup(
 
     let _ = refresh_and_emit_dashboard(&app).await;
     Ok(res)
+}
+
+#[tauri::command]
+pub async fn inspect_git_changes(
+    state: State<'_, AppState>,
+    app_id: String,
+) -> Result<GitRepoStatus, String> {
+    let repo_dir = {
+        let cfg = state.config.read().unwrap();
+        cfg.apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .and_then(|a| a.repo_dir.clone())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "该应用未配置源码仓库目录".to_string())?
+    };
+
+    tokio::task::spawn_blocking(move || inspect_git_repo_status(Path::new(&repo_dir)))
+        .await
+        .map_err(|e| format!("读取 Git 状态失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn commit_git_changes(
+    app: AppHandle,
+    app_id: String,
+    message: String,
+    files: Option<Vec<String>>,
+    push: bool,
+) -> Result<GitCommitResult, String> {
+    let repo_dir = {
+        let state = app.state::<AppState>();
+        let cfg = state.config.read().unwrap();
+        cfg.apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .and_then(|a| a.repo_dir.clone())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "该应用未配置源码仓库目录".to_string())?
+    };
+
+    let (commit_short, pushed, push_error) = tokio::task::spawn_blocking(move || {
+        commit_and_optionally_push(Path::new(&repo_dir), &message, files.as_deref(), push)
+    })
+    .await
+    .map_err(|e| format!("提交改动失败: {e}"))??;
+
+    {
+        let state = app.state::<AppState>();
+        state.invalidate_app_caches(&app_id);
+    }
+
+    let snapshot = refresh_and_emit_dashboard(&app)
+        .await
+        .ok_or_else(|| "刷新面板失败".to_string())?;
+
+    Ok(GitCommitResult {
+        commit_short,
+        pushed,
+        push_error,
+        snapshot,
+    })
 }
 
 #[tauri::command]

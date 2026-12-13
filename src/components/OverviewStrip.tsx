@@ -15,7 +15,6 @@ export function OverviewStrip({ apps, onDeployAllBuilt }: OverviewStripProps) {
   const staleCount = apps.filter(
     (a) =>
       a.gitBuild.syncState === 'buildBehind' ||
-      a.gitBuild.syncState === 'workingTreeDirty' ||
       a.gitBuild.syncState === 'notDeployed' ||
       a.gitBuild.syncState === 'notBuilt',
   ).length;

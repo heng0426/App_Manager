@@ -10,6 +10,8 @@ import type {
   BuildLogEvent,
   BuildTaskSummary,
   DashboardSnapshot,
+  GitCommitResult,
+  GitRepoStatus,
   HengDocSummary,
   ManualAppInput,
   QuickImportCandidate,
@@ -47,6 +49,15 @@ export const api = {
   startBuildAndDeploy: (appId: string) =>
     invoke<BuildTaskSummary>('start_build_and_deploy', { appId }),
   cancelBuild: (taskId: string) => invoke<void>('cancel_build', { taskId }),
+
+  inspectGitChanges: (appId: string) =>
+    invoke<GitRepoStatus>('inspect_git_changes', { appId }),
+  commitGitChanges: (
+    appId: string,
+    message: string,
+    files: string[] | null,
+    push: boolean,
+  ) => invoke<GitCommitResult>('commit_git_changes', { appId, message, files, push }),
 
   saveGroup: (group: AppGroup) => invoke<DashboardSnapshot>('save_group', { group }),
   deleteGroup: (groupId: string) => invoke<DashboardSnapshot>('delete_group', { groupId }),

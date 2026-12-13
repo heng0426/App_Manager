@@ -1,4 +1,7 @@
-use crate::models::{BuildStage, BuildSyncState, BuildTaskSummary, GitBuildInfo, ManagedApp};
+use crate::models::{
+    BuildStage, BuildSyncState, BuildTaskSummary, GitBuildInfo, GitChangedFile, GitRepoStatus,
+    ManagedApp,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -23,6 +26,167 @@ fn run_git(repo_dir: &Path, args: &[&str]) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn run_git_raw(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(repo_dir)
+        .args(["-c", "core.quotepath=false"])
+        .args(args);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("无法执行 git 命令: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    if out.status.success() {
+        return Ok(stdout);
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let msg = if !stderr.is_empty() {
+        stderr
+    } else if !stdout.trim().is_empty() {
+        stdout.trim().to_string()
+    } else {
+        format!("git {} 退出码 {:?}", args.first().copied().unwrap_or(""), out.status.code())
+    };
+    Err(msg)
+}
+
+pub fn parse_porcelain_line(line: &str) -> Option<GitChangedFile> {
+    let bytes = line.as_bytes();
+    if bytes.len() < 4 {
+        return None;
+    }
+    let xy = &line[..2];
+    let raw_path = line[3..].trim();
+    if raw_path.is_empty() {
+        return None;
+    }
+    let path = raw_path
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw_path)
+        .to_string();
+    let status = if xy == "??" {
+        "??"
+    } else if xy.contains('U') {
+        "U"
+    } else if xy.contains('R') {
+        "R"
+    } else if xy.contains('C') {
+        "C"
+    } else if xy.contains('D') {
+        "D"
+    } else if xy.contains('A') {
+        "A"
+    } else {
+        "M"
+    };
+    Some(GitChangedFile {
+        path,
+        status: status.to_string(),
+    })
+}
+
+pub fn inspect_git_repo_status(repo_dir: &Path) -> Result<GitRepoStatus, String> {
+    if !repo_dir.is_dir() {
+        return Err("源码仓库目录不存在".to_string());
+    }
+    let branch = run_git(repo_dir, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let has_remote = run_git(repo_dir, &["remote", "get-url", "origin"]).is_some();
+    let ahead_count = run_git(repo_dir, &["rev-list", "--count", "@{u}..HEAD"])
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
+    let raw = run_git_raw(repo_dir, &["status", "--porcelain=v1", "-uall"])?;
+    let files = raw.lines().filter_map(parse_porcelain_line).collect();
+    Ok(GitRepoStatus {
+        branch,
+        has_remote,
+        ahead_count,
+        files,
+    })
+}
+
+pub fn commit_and_optionally_push(
+    repo_dir: &Path,
+    message: &str,
+    selected_files: Option<&[String]>,
+    push: bool,
+) -> Result<(String, bool, Option<String>), String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("请填写提交说明".to_string());
+    }
+    if !repo_dir.is_dir() {
+        return Err("源码仓库目录不存在".to_string());
+    }
+
+    let status = inspect_git_repo_status(repo_dir)?;
+    if status.files.is_empty() {
+        return Err("当前工作区没有可提交的改动".to_string());
+    }
+
+    let commit_all = match selected_files {
+        None => true,
+        Some(sel) => {
+            if sel.is_empty() {
+                return Err("请至少选择一个改动文件".to_string());
+            }
+            status
+                .files
+                .iter()
+                .all(|f| sel.iter().any(|p| p == &f.path))
+        }
+    };
+
+    if commit_all {
+        run_git_raw(repo_dir, &["add", "-A"])?;
+        run_git_raw(repo_dir, &["commit", "-m", msg])?;
+    } else if let Some(sel) = selected_files {
+        let mut path_args: Vec<&str> = Vec::new();
+        for p in sel {
+            if let Some((old_p, new_p)) = p.split_once(" -> ") {
+                path_args.push(old_p.trim());
+                path_args.push(new_p.trim());
+            } else {
+                path_args.push(p.as_str());
+            }
+        }
+        let mut add_args = vec!["add", "-A", "--"];
+        add_args.extend(path_args.iter().copied());
+        run_git_raw(repo_dir, &add_args)?;
+
+        let mut commit_args = vec!["commit", "-m", msg, "--"];
+        commit_args.extend(path_args.iter().copied());
+        run_git_raw(repo_dir, &commit_args)?;
+    }
+
+    let commit_short = run_git(repo_dir, &["rev-parse", "--short", "HEAD"])
+        .unwrap_or_else(|| "HEAD".to_string());
+
+    if !push {
+        return Ok((commit_short, false, None));
+    }
+
+    match run_git_raw(repo_dir, &["push"]) {
+        Ok(_) => Ok((commit_short, true, None)),
+        Err(first_err) => {
+            if first_err.contains("has no upstream branch")
+                || first_err.contains("--set-upstream")
+            {
+                if let Some(branch) = status.branch.as_deref().filter(|b| !b.is_empty() && *b != "HEAD") {
+                    match run_git_raw(repo_dir, &["push", "-u", "origin", branch]) {
+                        Ok(_) => return Ok((commit_short, true, None)),
+                        Err(e) => return Ok((commit_short, false, Some(e))),
+                    }
+                }
+            }
+            Ok((commit_short, false, Some(first_err)))
+        }
+    }
 }
 
 fn file_mtime_secs(path: Option<&str>) -> (bool, Option<i64>) {
@@ -197,15 +361,13 @@ pub fn compute_build_sync_state(
         }
     }
 
-    if dirty_count > 0 {
-        return BuildSyncState::WorkingTreeDirty;
-    }
-
-    // If this exact commit was already built/deployed via App Manager, treat as UpToDate
-    // even when Cargo incremental caching preserves an older `.exe` mtime.
-    if let (Some(cur), Some(dep)) = (commit_full, deployed_commit) {
-        if !cur.is_empty() && cur.eq_ignore_ascii_case(dep) {
-            return BuildSyncState::UpToDate;
+    // If the working tree is clean and this exact commit was already built/deployed via App Manager,
+    // treat as UpToDate even when Cargo incremental caching preserves an older `.exe` mtime.
+    if dirty_count == 0 {
+        if let (Some(cur), Some(dep)) = (commit_full, deployed_commit) {
+            if !cur.is_empty() && cur.eq_ignore_ascii_case(dep) {
+                return BuildSyncState::UpToDate;
+            }
         }
     }
 
@@ -452,11 +614,17 @@ mod tests {
             compute_build_sync_state(true, true, true, Some(150), true, Some(200), Some("abc"), None, Some(100), 0),
             BuildSyncState::NotDeployed
         );
+        // Dirty working tree whose changes are ALREADY built & deployed -> UpToDate (git dirty shown separately)
         assert_eq!(
             compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some("abc"), Some("abc"), Some(100), 2),
-            BuildSyncState::WorkingTreeDirty
+            BuildSyncState::UpToDate
         );
-        // Same deployed commit overrides stale exe mtime (Cargo Fresh cache case)
+        // Dirty working tree with source edited AFTER deployed exe -> BuildBehind even if HEAD == deployed_commit
+        assert_eq!(
+            compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some("abc"), Some("abc"), Some(250), 2),
+            BuildSyncState::BuildBehind
+        );
+        // Same deployed commit overrides stale exe mtime (Cargo Fresh cache case) when working tree is clean
         assert_eq!(
             compute_build_sync_state(true, true, true, Some(100), true, Some(100), Some("abc"), Some("abc"), Some(200), 0),
             BuildSyncState::UpToDate
@@ -470,6 +638,38 @@ mod tests {
         assert_eq!(
             compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some("def"), None, Some(100), 0),
             BuildSyncState::UpToDate
+        );
+    }
+
+    #[test]
+    fn parses_git_porcelain_lines() {
+        assert_eq!(
+            parse_porcelain_line(" M src/App.tsx"),
+            Some(GitChangedFile {
+                path: "src/App.tsx".to_string(),
+                status: "M".to_string()
+            })
+        );
+        assert_eq!(
+            parse_porcelain_line("?? src/vite-env.d.ts"),
+            Some(GitChangedFile {
+                path: "src/vite-env.d.ts".to_string(),
+                status: "??".to_string()
+            })
+        );
+        assert_eq!(
+            parse_porcelain_line("R  old.ts -> new.ts"),
+            Some(GitChangedFile {
+                path: "old.ts -> new.ts".to_string(),
+                status: "R".to_string()
+            })
+        );
+        assert_eq!(
+            parse_porcelain_line(" D deleted.png"),
+            Some(GitChangedFile {
+                path: "deleted.png".to_string(),
+                status: "D".to_string()
+            })
         );
     }
 

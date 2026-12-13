@@ -212,6 +212,8 @@ pub fn run() {
             commands::deploy_all_built,
             commands::start_build_and_deploy,
             commands::cancel_build,
+            commands::inspect_git_changes,
+            commands::commit_git_changes,
             commands::save_group,
             commands::delete_group,
             commands::launch_group,

@@ -39,7 +39,6 @@ pub enum RunState {
 pub enum BuildSyncState {
     UpToDate,
     BuildBehind,
-    WorkingTreeDirty,
     NotDeployed,
     NotBuilt,
     #[default]
@@ -404,4 +403,29 @@ pub struct RestoreResult {
 pub struct BatchActionReport {
     pub succeeded: Vec<String>,
     pub failed: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChangedFile {
+    pub path: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRepoStatus {
+    pub branch: Option<String>,
+    pub has_remote: bool,
+    pub ahead_count: usize,
+    pub files: Vec<GitChangedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitResult {
+    pub commit_short: String,
+    pub pushed: bool,
+    pub push_error: Option<String>,
+    pub snapshot: DashboardSnapshot,
 }

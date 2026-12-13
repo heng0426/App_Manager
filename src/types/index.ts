@@ -5,7 +5,6 @@ export type RunState = 'stopped' | 'runningForeground' | 'runningTray';
 export type BuildSyncState =
   | 'upToDate'
   | 'buildBehind'
-  | 'workingTreeDirty'
   | 'notDeployed'
   | 'notBuilt'
   | 'unknown';
@@ -226,6 +225,25 @@ export interface RestoreResult {
 export interface BatchActionReport {
   succeeded: string[];
   failed: string[];
+}
+
+export interface GitChangedFile {
+  path: string;
+  status: string;
+}
+
+export interface GitRepoStatus {
+  branch: string | null;
+  hasRemote: boolean;
+  aheadCount: number;
+  files: GitChangedFile[];
+}
+
+export interface GitCommitResult {
+  commitShort: string;
+  pushed: boolean;
+  pushError: string | null;
+  snapshot: DashboardSnapshot;
 }
 
 export type NavSection =

@@ -73,12 +73,6 @@ export function buildSyncMeta(state: BuildSyncState): {
         toneClass: 'border-amber-500/30 bg-amber-500/14 text-amber-700 dark:text-amber-300',
         needsAction: true,
       };
-    case 'workingTreeDirty':
-      return {
-        label: '有未提交改动',
-        toneClass: 'border-orange-500/30 bg-orange-500/14 text-orange-700 dark:text-orange-300',
-        needsAction: true,
-      };
     case 'notDeployed':
       return {
         label: '待部署',

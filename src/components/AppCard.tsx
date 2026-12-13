@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import {
   AppWindow,
   EyeOff,
+  GitCommitHorizontal,
   Hammer,
   Loader2,
   MoreHorizontal,
@@ -27,6 +28,7 @@ interface AppCardProps {
   onCloseApp: () => void;
   onDeployNow: () => void;
   onBuildAndDeploy: () => void;
+  onOpenGitCommit: () => void;
   onOpenBuildLog: () => void;
 }
 
@@ -41,6 +43,7 @@ export function AppCard({
   onCloseApp,
   onDeployNow,
   onBuildAndDeploy,
+  onOpenGitCommit,
   onOpenBuildLog,
 }: AppCardProps) {
   const { app, runtime, gitBuild, probeStatus, iconDataUrl, autostartEnabled, isBuilding } = item;
@@ -132,6 +135,21 @@ export function AppCard({
                   <Hammer className="h-2.5 w-2.5" />
                 )}
                 {syncBadge.label}
+              </button>
+            )}
+
+            {gitBuild.hasRepo && gitBuild.dirtyCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenGitCommit();
+                }}
+                data-tooltip={`有 ${gitBuild.dirtyCount} 处未提交改动，点击快速提交`}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/14 px-2 py-0.5 text-[11px] font-medium text-orange-700 transition hover:brightness-95 dark:text-orange-300"
+              >
+                <GitCommitHorizontal className="h-2.5 w-2.5" />
+                未提交
               </button>
             )}
           </div>

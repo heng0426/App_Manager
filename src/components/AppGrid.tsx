@@ -1,6 +1,7 @@
 import { useMemo, type MouseEvent } from 'react';
 import {
   AppWindow,
+  GitCommitHorizontal,
   Hammer,
   LayoutGrid,
   List,
@@ -44,6 +45,7 @@ interface AppGridProps {
   onDeployNow: (appId: string) => void;
   onDeployAllBuilt: () => void;
   onBuildAndDeploy: (appId: string) => void;
+  onOpenGitCommit: (item: ManagedAppView) => void;
   onOpenBuildLog: () => void;
   onEditGroup?: (group: AppGroup) => void;
   onLaunchGroup?: (groupId: string) => void;
@@ -70,6 +72,7 @@ export function AppGrid({
   onDeployNow,
   onDeployAllBuilt,
   onBuildAndDeploy,
+  onOpenGitCommit,
   onOpenBuildLog,
   onEditGroup,
   onLaunchGroup,
@@ -228,6 +231,7 @@ export function AppGrid({
                   onCloseApp={() => onCloseApp(item.app.id)}
                   onDeployNow={() => onDeployNow(item.app.id)}
                   onBuildAndDeploy={() => onBuildAndDeploy(item.app.id)}
+                  onOpenGitCommit={() => onOpenGitCommit(item)}
                   onOpenBuildLog={onOpenBuildLog}
                 />
               </div>
@@ -315,6 +319,20 @@ export function AppGrid({
                             <Hammer className="h-2.5 w-2.5" />
                           )}
                           {sync.label}
+                        </button>
+                      )}
+                      {gitBuild.hasRepo && gitBuild.dirtyCount > 0 && (
+                        <button
+                          type="button"
+                          data-tooltip={`有 ${gitBuild.dirtyCount} 处未提交改动，点击快速提交`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenGitCommit(item);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/14 px-2 py-0.5 text-[11px] font-medium text-orange-700 transition hover:brightness-95 dark:text-orange-300"
+                        >
+                          <GitCommitHorizontal className="h-2.5 w-2.5" />
+                          未提交
                         </button>
                       )}
                     </div>

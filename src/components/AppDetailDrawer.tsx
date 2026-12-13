@@ -6,6 +6,7 @@ import {
   FolderCog,
   FolderOpen,
   GitBranch,
+  GitCommitHorizontal,
   Hammer,
   Play,
   Power,
@@ -39,6 +40,7 @@ interface AppDetailDrawerProps {
   onForceKill: (appId: string) => void;
   onDeployNow: (appId: string) => void;
   onBuildAndDeploy: (appId: string) => void;
+  onOpenGitCommit: (item: ManagedAppView) => void;
   onToggleAutostart: (appId: string, enabled: boolean) => void;
   onSaveApp: (input: UpdateAppInput) => Promise<void>;
   onRemoveApp: (item: ManagedAppView) => void;
@@ -55,6 +57,7 @@ export function AppDetailDrawer({
   onForceKill,
   onDeployNow,
   onBuildAndDeploy,
+  onOpenGitCommit,
   onToggleAutostart,
   onSaveApp,
   onRemoveApp,
@@ -332,6 +335,17 @@ export function AppDetailDrawer({
                     className="px-3!"
                   >
                     同步部署
+                  </GlassButton>
+                )}
+                {gitBuild.dirtyCount > 0 && (
+                  <GlassButton
+                    size="sm"
+                    onClick={() => onOpenGitCommit(item)}
+                    icon={<GitCommitHorizontal />}
+                    iconPosition="start"
+                    className="px-3! text-orange-700 dark:text-orange-300"
+                  >
+                    提交改动 ({gitBuild.dirtyCount})
                   </GlassButton>
                 )}
                 {app.repoDir && (

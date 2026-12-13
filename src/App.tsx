@@ -10,6 +10,7 @@ import { SettingsView } from '@/components/SettingsView';
 import { Sidebar } from '@/components/Sidebar';
 import { TitleBar } from '@/components/TitleBar';
 import { AddAppDialog } from '@/components/dialogs/AddAppDialog';
+import { GitCommitDialog } from '@/components/dialogs/GitCommitDialog';
 import { GroupDialog } from '@/components/dialogs/GroupDialog';
 import { RestoreDialog } from '@/components/dialogs/RestoreDialog';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
@@ -29,6 +30,7 @@ import type {
   AppSettings,
   BackupInspectResult,
   DashboardSnapshot,
+  GitCommitResult,
   ManagedAppView,
   ManualAppInput,
   NavSection,
@@ -57,6 +59,7 @@ export default function App() {
     editing: null,
   });
   const [restoreInspect, setRestoreInspect] = useState<BackupInspectResult | null>(null);
+  const [gitCommitTarget, setGitCommitTarget] = useState<ManagedAppView | null>(null);
   const [forceKillPrompt, setForceKillPrompt] = useState<ManagedAppView | null>(null);
   const [removePrompt, setRemovePrompt] = useState<ManagedAppView | null>(null);
   const lastForceKillRef = useRef<ManagedAppView | null>(null);
@@ -326,6 +329,20 @@ export default function App() {
     [notify],
   );
 
+  const handleGitCommitted = useCallback(
+    (appName: string, result: GitCommitResult) => {
+      applySnapshot(result.snapshot);
+      if (result.pushed) {
+        notify('success', `${appName} 已提交并推送 (${result.commitShort})`);
+      } else if (result.pushError) {
+        notify('error', `${appName} 已本地提交 (${result.commitShort})，推送失败: ${result.pushError}`);
+      } else {
+        notify('success', `${appName} 已提交 (${result.commitShort})`);
+      }
+    },
+    [applySnapshot, notify],
+  );
+
   const handleAddManualApp = useCallback(
     async (input: ManualAppInput) => {
       const snap = await api.addManualApp(input);
@@ -588,6 +605,7 @@ export default function App() {
               onDeployNow={(id) => void handleDeployNow(id)}
               onDeployAllBuilt={() => void handleDeployAllBuilt()}
               onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+              onOpenGitCommit={setGitCommitTarget}
               onOpenBuildLog={() => setBuildDrawerOpen(true)}
               onEditGroup={(g) => setGroupDialog({ open: true, editing: g })}
               onLaunchGroup={(id) => void handleLaunchGroup(id)}
@@ -607,6 +625,7 @@ export default function App() {
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onOpenGitCommit={setGitCommitTarget}
         onOpenPath={handleOpenPath}
         onOpenUrl={handleOpenUrl}
         onInspect={setSelectedAppId}
@@ -623,6 +642,7 @@ export default function App() {
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onOpenGitCommit={setGitCommitTarget}
         onToggleAutostart={(id, enabled) => void handleToggleAutostart(id, enabled)}
         onSaveApp={handleSaveApp}
         onRemoveApp={setRemovePrompt}
@@ -664,6 +684,14 @@ export default function App() {
         onRefreshInspect={setRestoreInspect}
         onRestored={(msg) => notify('success', msg)}
         onError={(msg) => notify('error', msg)}
+      />
+
+      <GitCommitDialog
+        item={gitCommitTarget}
+        isDark={isDark}
+        onClose={() => setGitCommitTarget(null)}
+        onOpenPath={handleOpenPath}
+        onCommitted={handleGitCommitted}
       />
 
       {/* Force kill fallback dialog for non-tray apps that didn't exit on WM_CLOSE */}
