@@ -1,0 +1,668 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Skull } from 'lucide-react';
+import { AppContextMenu, type ContextMenuState } from '@/components/AppContextMenu';
+import { AppDetailDrawer } from '@/components/AppDetailDrawer';
+import { AppGrid } from '@/components/AppGrid';
+import { BackupView } from '@/components/BackupView';
+import { BuildLogDrawer } from '@/components/BuildLogDrawer';
+import { SettingsView } from '@/components/SettingsView';
+import { Sidebar } from '@/components/Sidebar';
+import { TitleBar } from '@/components/TitleBar';
+import { AddAppDialog } from '@/components/dialogs/AddAppDialog';
+import { GroupDialog } from '@/components/dialogs/GroupDialog';
+import { RestoreDialog } from '@/components/dialogs/RestoreDialog';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog';
+import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast';
+import { api } from '@/lib/api';
+import { isBuildActive } from '@/lib/format';
+import { applyThemeDom, getCachedTheme, type ThemeMode } from '@/lib/theme';
+import type {
+  AppGroup,
+  AppSettings,
+  BackupInspectResult,
+  DashboardSnapshot,
+  ManagedAppView,
+  ManualAppInput,
+  NavSection,
+  UpdateAppInput,
+} from '@/types';
+
+export default function App() {
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [nav, setNav] = useState<NavSection>({ kind: 'all' });
+  const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getCachedTheme());
+  const [isDark, setIsDark] = useState(false);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
+  const [selectedBuildTaskId, setSelectedBuildTaskId] = useState<string | null>(null);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [groupDialog, setGroupDialog] = useState<{ open: boolean; editing: AppGroup | null }>({
+    open: false,
+    editing: null,
+  });
+  const [restoreInspect, setRestoreInspect] = useState<BackupInspectResult | null>(null);
+  const [forceKillPrompt, setForceKillPrompt] = useState<ManagedAppView | null>(null);
+  const [removePrompt, setRemovePrompt] = useState<ManagedAppView | null>(null);
+  const lastForceKillRef = useRef<ManagedAppView | null>(null);
+  const lastRemoveRef = useRef<ManagedAppView | null>(null);
+  if (forceKillPrompt) lastForceKillRef.current = forceKillPrompt;
+  if (removePrompt) lastRemoveRef.current = removePrompt;
+
+  const notify = useCallback((kind: 'success' | 'error' | 'info', msg: string) => {
+    if (kind === 'success') toast.success(msg);
+    else if (kind === 'error') toast.error(msg);
+    else toast.info(msg);
+  }, []);
+
+  useLayoutEffect(() => {
+    setIsDark(applyThemeDom(themeMode));
+    if (themeMode !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => setIsDark(applyThemeDom('system'));
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, [themeMode]);
+
+  const applySnapshot = useCallback((next: DashboardSnapshot) => {
+    setSnapshot((prev) => {
+      if (prev && JSON.stringify(prev.settings) === JSON.stringify(next.settings)) {
+        return { ...next, settings: prev.settings };
+      }
+      return next;
+    });
+    setThemeMode(next.settings.theme);
+    setViewMode(next.settings.viewMode === 'list' ? 'list' : 'grid');
+  }, []);
+
+  const loadDashboard = useCallback(
+    async (refreshGit = false) => {
+      setRefreshing(true);
+      try {
+        const snap = await api.getDashboard(refreshGit);
+        applySnapshot(snap);
+      } catch (e) {
+        notify('error', `加载应用列表失败: ${String(e)}`);
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  useEffect(() => {
+    void loadDashboard(true);
+    let unlistenDash: (() => void) | undefined;
+    let unlistenBuild: (() => void) | undefined;
+
+    void api.onDashboardUpdated((next) => applySnapshot(next)).then((fn) => {
+      unlistenDash = fn;
+    });
+
+    void api
+      .onBuildLog((ev) => {
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const tasks = prev.activeBuilds.map((t) => {
+            if (t.taskId !== ev.taskId) return t;
+            const nextLogs = ev.line ? [...t.logs, ev.line].slice(-1500) : t.logs;
+            return {
+              ...t,
+              stage: ev.stage,
+              error: ev.error ?? t.error,
+              logs: nextLogs,
+            };
+          });
+          return { ...prev, activeBuilds: tasks };
+        });
+      })
+      .then((fn) => {
+        unlistenBuild = fn;
+      });
+
+    return () => {
+      unlistenDash?.();
+      unlistenBuild?.();
+    };
+  }, [applySnapshot, loadDashboard]);
+
+  const apps = snapshot?.apps ?? [];
+  const groups = snapshot?.groups ?? [];
+  const builds = snapshot?.activeBuilds ?? [];
+  const activeBuildCount = builds.filter((b) => isBuildActive(b.stage)).length;
+
+  const activeGroup = useMemo(() => {
+    if (nav.kind !== 'group') return null;
+    return groups.find((g) => g.id === nav.groupId) ?? null;
+  }, [nav, groups]);
+
+  const filteredApps = useMemo(() => {
+    let list = apps;
+    if (nav.kind === 'running') {
+      list = list.filter((a) => a.runtime.state !== 'stopped');
+    } else if (nav.kind === 'group' && activeGroup) {
+      list = list.filter((a) => activeGroup.appIds.includes(a.app.id));
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (a) =>
+          a.app.name.toLowerCase().includes(q) ||
+          (a.gitBuild.branch?.toLowerCase().includes(q) ?? false) ||
+          (a.effectiveExePath?.toLowerCase().includes(q) ?? false),
+      );
+    }
+    return list;
+  }, [apps, nav, activeGroup, search]);
+
+  const selectedApp = useMemo(
+    () => apps.find((a) => a.app.id === selectedAppId) ?? null,
+    [apps, selectedAppId],
+  );
+
+  const sectionTitle =
+    nav.kind === 'running'
+      ? '运行中的应用'
+      : nav.kind === 'group' && activeGroup
+        ? activeGroup.name
+        : '全部应用';
+
+  const handleLaunchOrFocus = useCallback(
+    async (appId: string, silent = false) => {
+      setBusyAppId(appId);
+      try {
+        const res = await api.launchOrFocusApp(appId, silent);
+        const appName = apps.find((a) => a.app.id === appId)?.app.name ?? '应用';
+        if (res === 'focused') notify('info', `已唤醒 ${appName}`);
+        else if (res === 'launched_silent') notify('success', `已静默启动 ${appName}`);
+        else if (res === 'already_running') notify('info', `${appName} 已在后台运行`);
+        else notify('success', `已启动 ${appName}`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [apps, notify],
+  );
+
+  const handleHideWindow = useCallback(
+    async (appId: string) => {
+      try {
+        await api.hideAppWindow(appId);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [notify],
+  );
+
+  const handleCloseApp = useCallback(
+    async (appId: string) => {
+      setBusyAppId(appId);
+      try {
+        const res = await api.closeApp(appId);
+        const item = apps.find((a) => a.app.id === appId) ?? null;
+        const appName = item?.app.name ?? '应用';
+        if (res === 'still_running' && item) {
+          setForceKillPrompt(item);
+        } else if (res === 'tray_terminated' || res === 'graceful') {
+          notify('success', `已关闭 ${appName}`);
+        }
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [apps, notify],
+  );
+
+  const handleForceKill = useCallback(
+    async (appId: string) => {
+      setBusyAppId(appId);
+      try {
+        await api.forceKillApp(appId);
+        const appName = apps.find((a) => a.app.id === appId)?.app.name ?? '应用';
+        notify('success', `已终止 ${appName}`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [apps, notify],
+  );
+
+  const handleDeployNow = useCallback(
+    async (appId: string) => {
+      setBusyAppId(appId);
+      try {
+        const snap = await api.deployAppNow(appId);
+        applySnapshot(snap);
+        const appName = snap.apps.find((a) => a.app.id === appId)?.app.name ?? '应用';
+        notify('success', `已部署 ${appName} 到独立运行目录`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleDeployAllBuilt = useCallback(async () => {
+    try {
+      const report = await api.deployAllBuilt();
+      if (report.failed.length > 0) {
+        notify('error', `部署完成 ${report.succeeded.length} 项，失败 ${report.failed.length} 项`);
+      } else {
+        notify('success', `已将 ${report.succeeded.length} 个应用同步到独立运行目录`);
+      }
+    } catch (e) {
+      notify('error', String(e));
+    }
+  }, [notify]);
+
+  const handleBuildAndDeploy = useCallback(
+    async (appId: string) => {
+      try {
+        const task = await api.startBuildAndDeploy(appId);
+        setSelectedBuildTaskId(task.taskId);
+        setBuildDrawerOpen(true);
+        notify('info', `已开始构建并部署 ${task.appName}`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [notify],
+  );
+
+  const handleCancelBuild = useCallback(
+    async (taskId: string) => {
+      try {
+        await api.cancelBuild(taskId);
+        notify('info', '正在取消构建…');
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [notify],
+  );
+
+  const handleAddManualApp = useCallback(
+    async (input: ManualAppInput) => {
+      const snap = await api.addManualApp(input);
+      applySnapshot(snap);
+      notify('success', `已添加 ${input.name}`);
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleSaveApp = useCallback(
+    async (input: UpdateAppInput) => {
+      try {
+        const snap = await api.updateApp(input);
+        applySnapshot(snap);
+        notify('success', `已保存 ${input.name} 的配置`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleConfirmRemove = useCallback(
+    async (item: ManagedAppView) => {
+      try {
+        const snap = await api.removeApp(item.app.id);
+        applySnapshot(snap);
+        if (selectedAppId === item.app.id) setSelectedAppId(null);
+        notify('success', `已移除 ${item.app.name}`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setRemovePrompt(null);
+      }
+    },
+    [applySnapshot, notify, selectedAppId],
+  );
+
+  const handleSaveGroup = useCallback(
+    async (group: AppGroup) => {
+      try {
+        const snap = await api.saveGroup(group);
+        applySnapshot(snap);
+        notify('success', `已保存分组「${group.name}」`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleDeleteGroup = useCallback(
+    async (groupId: string) => {
+      try {
+        const snap = await api.deleteGroup(groupId);
+        applySnapshot(snap);
+        if (nav.kind === 'group' && nav.groupId === groupId) {
+          setNav({ kind: 'all' });
+        }
+        notify('success', '已删除分组');
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [applySnapshot, nav, notify],
+  );
+
+  const handleLaunchGroup = useCallback(
+    async (groupId: string) => {
+      try {
+        const report = await api.launchGroup(groupId);
+        if (report.failed.length > 0) {
+          notify('error', `已启动 ${report.succeeded.length} 项，失败 ${report.failed.length} 项`);
+        } else {
+          notify('success', `已启动分组内 ${report.succeeded.length} 个应用`);
+        }
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [notify],
+  );
+
+  const handleCloseGroup = useCallback(
+    async (groupId: string) => {
+      try {
+        const report = await api.closeGroup(groupId);
+        notify('success', `已关闭分组内 ${report.succeeded.length} 个应用`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [notify],
+  );
+
+  const handleToggleAutostart = useCallback(
+    async (appId: string, enabled: boolean) => {
+      try {
+        const snap = await api.toggleAppAutostart(appId, enabled);
+        applySnapshot(snap);
+        notify('success', enabled ? '已开启开机自启' : '已关闭开机自启');
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleSaveSettings = useCallback(
+    async (next: AppSettings) => {
+      try {
+        const snap = await api.updateSettings(next);
+        applySnapshot(snap);
+        notify('success', '设置已保存');
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [applySnapshot, notify],
+  );
+
+  const handleViewModeChange = useCallback(
+    (mode: 'grid' | 'list') => {
+      setViewMode(mode);
+      if (snapshot) {
+        void api.updateSettings({ ...snapshot.settings, viewMode: mode }).catch(() => {});
+      }
+    },
+    [snapshot],
+  );
+
+  const handleOpenPath = useCallback(
+    (path: string) => {
+      void api.openPathInExplorer(path).catch((e) => notify('error', String(e)));
+    },
+    [notify],
+  );
+
+  const handleOpenUrl = useCallback(
+    (url: string) => {
+      void api.openExternalUrl(url).catch((e) => notify('error', String(e)));
+    },
+    [notify],
+  );
+
+  const handleOpenContextMenu = useCallback((e: MouseEvent, item: ManagedAppView) => {
+    setContextMenu({ x: e.clientX, y: e.clientY, item });
+  }, []);
+
+  return (
+    <div className="app-ambient-bg flex h-screen w-screen flex-col overflow-hidden">
+      <TitleBar
+        hotkeyLabel={snapshot?.settings.globalHotkey || undefined}
+        hotkeyConflict={snapshot?.hotkeyConflict}
+        activeBuildCount={activeBuildCount}
+        refreshing={refreshing}
+        onRefresh={() => void loadDashboard(true)}
+        onToggleBuildLogs={() => setBuildDrawerOpen((v) => !v)}
+      />
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <Sidebar
+          nav={nav}
+          onNavigate={setNav}
+          apps={apps}
+          groups={groups}
+          onCreateGroup={() => setGroupDialog({ open: true, editing: null })}
+          onLaunchGroup={(id) => void handleLaunchGroup(id)}
+          onCloseGroup={(id) => void handleCloseGroup(id)}
+        />
+
+        <main className="relative min-w-0 flex-1 overflow-hidden">
+          {nav.kind === 'backup' && snapshot ? (
+            <BackupView
+              hengDocRoot={snapshot.hengDocRoot}
+              isDark={isDark}
+              onNotify={notify}
+              onOpenPath={handleOpenPath}
+              onOpenRestoreDialog={setRestoreInspect}
+            />
+          ) : nav.kind === 'settings' && snapshot ? (
+            <SettingsView
+              settings={snapshot.settings}
+              hotkeyConflict={snapshot.hotkeyConflict}
+              selfDataDir={snapshot.selfDataDir}
+              isDark={isDark}
+              onSaveSettings={handleSaveSettings}
+              onRescan={async () => {
+                const snap = await api.rescanWorkspace();
+                applySnapshot(snap);
+                notify('success', `扫描完成，共发现 ${snap.apps.length} 个应用`);
+              }}
+              onRestoreHidden={async () => {
+                const snap = await api.restoreHiddenApps();
+                applySnapshot(snap);
+                notify('success', '已恢复所有隐藏的自动发现项目');
+              }}
+              onOpenPath={handleOpenPath}
+            />
+          ) : (
+            <AppGrid
+              allApps={apps}
+              filteredApps={filteredApps}
+              activeGroup={activeGroup}
+              sectionTitle={sectionTitle}
+              search={search}
+              onSearchChange={setSearch}
+              viewMode={viewMode}
+              onViewModeChange={handleViewModeChange}
+              busyAppId={busyAppId}
+              onAddApp={() => setAddOpen(true)}
+              onSelectApp={setSelectedAppId}
+              onOpenContextMenu={handleOpenContextMenu}
+              onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
+              onCloseApp={(id) => void handleCloseApp(id)}
+              onDeployNow={(id) => void handleDeployNow(id)}
+              onDeployAllBuilt={() => void handleDeployAllBuilt()}
+              onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+              onOpenBuildLog={() => setBuildDrawerOpen(true)}
+              onEditGroup={(g) => setGroupDialog({ open: true, editing: g })}
+              onLaunchGroup={(id) => void handleLaunchGroup(id)}
+              onCloseGroup={(id) => void handleCloseGroup(id)}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Right-click context menu */}
+      <AppContextMenu
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
+        onHideWindow={(id) => void handleHideWindow(id)}
+        onCloseApp={(id) => void handleCloseApp(id)}
+        onForceKill={(id) => void handleForceKill(id)}
+        onDeployNow={(id) => void handleDeployNow(id)}
+        onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onOpenPath={handleOpenPath}
+        onOpenUrl={handleOpenUrl}
+        onInspect={setSelectedAppId}
+        onRemove={setRemovePrompt}
+      />
+
+      {/* Drawers */}
+      <AppDetailDrawer
+        item={selectedApp}
+        isDark={isDark}
+        onClose={() => setSelectedAppId(null)}
+        onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
+        onCloseApp={(id) => void handleCloseApp(id)}
+        onForceKill={(id) => void handleForceKill(id)}
+        onDeployNow={(id) => void handleDeployNow(id)}
+        onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onToggleAutostart={(id, enabled) => void handleToggleAutostart(id, enabled)}
+        onSaveApp={handleSaveApp}
+        onRemoveApp={setRemovePrompt}
+        onOpenPath={handleOpenPath}
+        onOpenUrl={handleOpenUrl}
+      />
+
+      <BuildLogDrawer
+        open={buildDrawerOpen}
+        tasks={builds}
+        selectedTaskId={selectedBuildTaskId}
+        onSelectTask={setSelectedBuildTaskId}
+        onCancelBuild={(id) => void handleCancelBuild(id)}
+        onClose={() => setBuildDrawerOpen(false)}
+      />
+
+      {/* Dialogs */}
+      <AddAppDialog
+        open={addOpen}
+        isDark={isDark}
+        onOpenChange={setAddOpen}
+        onSubmit={handleAddManualApp}
+      />
+
+      <GroupDialog
+        open={groupDialog.open}
+        editing={groupDialog.editing}
+        apps={apps}
+        isDark={isDark}
+        onOpenChange={(o) => setGroupDialog((prev) => ({ ...prev, open: o }))}
+        onSave={handleSaveGroup}
+        onDelete={handleDeleteGroup}
+      />
+
+      <RestoreDialog
+        inspect={restoreInspect}
+        isDark={isDark}
+        onClose={() => setRestoreInspect(null)}
+        onRefreshInspect={setRestoreInspect}
+        onRestored={(msg) => notify('success', msg)}
+        onError={(msg) => notify('error', msg)}
+      />
+
+      {/* Force kill fallback dialog for non-tray apps that didn't exit on WM_CLOSE */}
+      <GlassDialog
+        alert
+        open={Boolean(forceKillPrompt)}
+        onOpenChange={(o) => !o && setForceKillPrompt(null)}
+      >
+        <GlassDialogContent className="w-[400px] max-w-[90vw]">
+          <GlassDialogTitle>应用尚未退出</GlassDialogTitle>
+          <GlassDialogDescription>
+            {lastForceKillRef.current?.app.name} 收到关闭信号后仍未退出（可能有未保存弹窗）。是否强制终止进程？
+          </GlassDialogDescription>
+          <GlassDialogFooter className="mt-4">
+            <GlassButton size="sm" onClick={() => setForceKillPrompt(null)}>
+              取消
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              icon={<Skull />}
+              iconPosition="start"
+              className="bg-rose-600 px-4! text-white"
+              onClick={() => {
+                const target = forceKillPrompt;
+                setForceKillPrompt(null);
+                if (target) void handleForceKill(target.app.id);
+              }}
+            >
+              强制终止
+            </GlassButton>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+
+      {/* Remove confirmation dialog */}
+      <GlassDialog
+        alert
+        open={Boolean(removePrompt)}
+        onOpenChange={(o) => !o && setRemovePrompt(null)}
+      >
+        <GlassDialogContent className="w-[400px] max-w-[90vw]">
+          <GlassDialogTitle>移除应用</GlassDialogTitle>
+          <GlassDialogDescription>
+            确定从列表移除「{lastRemoveRef.current?.app.name}」？此操作不会删除硬盘上的程序文件或源码。
+          </GlassDialogDescription>
+          <GlassDialogFooter className="mt-4">
+            <GlassButton size="sm" onClick={() => setRemovePrompt(null)}>
+              取消
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              className="bg-rose-600 px-4! text-white"
+              onClick={() => {
+                if (removePrompt) void handleConfirmRemove(removePrompt);
+              }}
+            >
+              确认移除
+            </GlassButton>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+
+      <GlassToaster side="bottom" align="end" title="通知" />
+    </div>
+  );
+}
