@@ -18,6 +18,7 @@ import { pickFolder } from '@/lib/api';
 import type { AppSettings, CloseBehavior, ThemeMode } from '@/types';
 
 interface SettingsViewProps {
+  appVersion: string;
   settings: AppSettings;
   hotkeyConflict: string | null;
   selfDataDir: string;
@@ -48,6 +49,7 @@ function formatKeyEventToShortcut(e: KeyboardEvent<HTMLButtonElement>): string |
 }
 
 export function SettingsView({
+  appVersion,
   settings,
   hotkeyConflict,
   selfDataDir,
@@ -305,6 +307,12 @@ export function SettingsView({
                 打开目录
               </GlassButton>
             </div>
+          </div>
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-[12px] text-[#7D8796] dark:border-white/[0.07]">
+            <span>当前版本</span>
+            <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 font-mono-code font-medium text-[#3A3F4B] tabular-nums dark:bg-white/[0.08] dark:text-[#D1DAE8]">
+              V{appVersion}
+            </span>
           </div>
         </GlassCard>
       </div>

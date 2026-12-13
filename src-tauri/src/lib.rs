@@ -202,6 +202,7 @@ pub fn run() {
             commands::update_app,
             commands::remove_app,
             commands::restore_hidden_apps,
+            commands::reorder_apps,
             commands::launch_or_focus_app,
             commands::hide_app_window,
             commands::close_app,

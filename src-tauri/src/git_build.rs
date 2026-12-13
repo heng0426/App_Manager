@@ -78,6 +78,91 @@ pub fn normalize_remote_web_url(raw: &str) -> Option<String> {
     None
 }
 
+pub fn current_head_commit(repo_dir: &Path) -> Option<String> {
+    if !repo_dir.is_dir() {
+        return None;
+    }
+    run_git(repo_dir, &["rev-parse", "HEAD"])
+}
+
+fn max_mtime_in_path(path: &Path, latest: &mut Option<i64>) {
+    if !path.exists() {
+        return;
+    }
+    if path.is_file() {
+        if let Ok(m) = fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(std::io::Error::other))
+        {
+            let secs = m.as_secs() as i64;
+            *latest = Some(latest.map_or(secs, |prev| prev.max(secs)));
+        }
+        return;
+    }
+    if !path.is_dir() {
+        return;
+    }
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(curr) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&curr) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                if matches!(
+                    name,
+                    ".git" | "node_modules" | "dist" | "target" | "bin" | "obj" | "build" | "docs" | "gen"
+                ) {
+                    continue;
+                }
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(p);
+            } else if meta.is_file() {
+                if let Ok(m) = meta.modified() {
+                    if let Ok(dur) = m.duration_since(UNIX_EPOCH) {
+                        let secs = dur.as_secs() as i64;
+                        *latest = Some(latest.map_or(secs, |prev| prev.max(secs)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Returns the latest modification timestamp among source and build-manifest files in `repo_dir`.
+/// Unlike `git commit` timestamp, this does not falsely trigger "待重编" when a developer builds
+/// and verifies an `.exe` first and then runs `git commit` afterwards.
+pub fn latest_source_mtime(repo_dir: &Path) -> Option<i64> {
+    let mut latest: Option<i64> = None;
+    let tauri_paths = [
+        repo_dir.join("src"),
+        repo_dir.join("src-tauri").join("src"),
+        repo_dir.join("src-tauri").join("capabilities"),
+        repo_dir.join("src-tauri").join("icons"),
+        repo_dir.join("src-tauri").join("Cargo.toml"),
+        repo_dir.join("src-tauri").join("tauri.conf.json"),
+        repo_dir.join("src-tauri").join("build.rs"),
+        repo_dir.join("package.json"),
+        repo_dir.join("index.html"),
+        repo_dir.join("vite.config.ts"),
+        repo_dir.join("tsconfig.json"),
+    ];
+    let has_tauri_layout = repo_dir.join("src-tauri").join("tauri.conf.json").is_file();
+    if has_tauri_layout {
+        for p in &tauri_paths {
+            max_mtime_in_path(p, &mut latest);
+        }
+    } else {
+        max_mtime_in_path(repo_dir, &mut latest);
+    }
+    latest
+}
+
 pub fn compute_build_sync_state(
     has_repo: bool,
     has_deploy_target: bool,
@@ -85,7 +170,9 @@ pub fn compute_build_sync_state(
     deployed_mtime: Option<i64>,
     build_exists: bool,
     build_mtime: Option<i64>,
-    commit_timestamp: Option<i64>,
+    commit_full: Option<&str>,
+    deployed_commit: Option<&str>,
+    source_mtime: Option<i64>,
     dirty_count: usize,
 ) -> BuildSyncState {
     if !has_repo {
@@ -110,12 +197,21 @@ pub fn compute_build_sync_state(
         }
     }
 
-    let effective_mtime = deployed_mtime.or(build_mtime);
     if dirty_count > 0 {
         return BuildSyncState::WorkingTreeDirty;
     }
-    if let (Some(ct), Some(em)) = (commit_timestamp, effective_mtime) {
-        if ct > em + 2 {
+
+    // If this exact commit was already built/deployed via App Manager, treat as UpToDate
+    // even when Cargo incremental caching preserves an older `.exe` mtime.
+    if let (Some(cur), Some(dep)) = (commit_full, deployed_commit) {
+        if !cur.is_empty() && cur.eq_ignore_ascii_case(dep) {
+            return BuildSyncState::UpToDate;
+        }
+    }
+
+    let effective_mtime = deployed_mtime.or(build_mtime);
+    if let (Some(sm), Some(em)) = (source_mtime, effective_mtime) {
+        if sm > em + 2 {
             return BuildSyncState::BuildBehind;
         }
     }
@@ -140,6 +236,8 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
             deployed_mtime,
             build_exists,
             build_mtime,
+            None,
+            app.deployed_commit.as_deref(),
             None,
             0,
         );
@@ -169,6 +267,7 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
 
     let version = read_repo_version(repo_path);
     let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let commit_full = current_head_commit(repo_path);
     let log_out = run_git(repo_path, &["log", "-1", "--format=%h%n%ct%n%s"]);
     let (commit_short, commit_timestamp, commit_message) = if let Some(raw) = log_out {
         let mut lines = raw.lines();
@@ -187,6 +286,8 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
     let remote_url = run_git(repo_path, &["remote", "get-url", "origin"])
         .and_then(|u| normalize_remote_web_url(&u));
 
+    let source_mtime = latest_source_mtime(repo_path);
+
     let sync_state = compute_build_sync_state(
         true,
         has_deploy_target,
@@ -194,7 +295,9 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
         deployed_mtime,
         build_exists,
         build_mtime,
-        commit_timestamp,
+        commit_full.as_deref(),
+        app.deployed_commit.as_deref(),
+        source_mtime,
         dirty_count,
     );
 
@@ -338,27 +441,34 @@ mod tests {
     #[test]
     fn computes_build_sync_states_accurately() {
         assert_eq!(
-            compute_build_sync_state(true, true, false, None, false, None, Some(100), 0),
+            compute_build_sync_state(true, true, false, None, false, None, Some("abc"), None, Some(100), 0),
             BuildSyncState::NotBuilt
         );
         assert_eq!(
-            compute_build_sync_state(true, true, false, None, true, Some(200), Some(100), 0),
+            compute_build_sync_state(true, true, false, None, true, Some(200), Some("abc"), None, Some(100), 0),
             BuildSyncState::NotDeployed
         );
         assert_eq!(
-            compute_build_sync_state(true, true, true, Some(150), true, Some(200), Some(100), 0),
+            compute_build_sync_state(true, true, true, Some(150), true, Some(200), Some("abc"), None, Some(100), 0),
             BuildSyncState::NotDeployed
         );
         assert_eq!(
-            compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some(100), 2),
+            compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some("abc"), Some("abc"), Some(100), 2),
             BuildSyncState::WorkingTreeDirty
         );
+        // Same deployed commit overrides stale exe mtime (Cargo Fresh cache case)
         assert_eq!(
-            compute_build_sync_state(true, true, true, Some(100), true, Some(100), Some(200), 0),
+            compute_build_sync_state(true, true, true, Some(100), true, Some(100), Some("abc"), Some("abc"), Some(200), 0),
+            BuildSyncState::UpToDate
+        );
+        // Source modified after exe without matching deployed commit -> BuildBehind
+        assert_eq!(
+            compute_build_sync_state(true, true, true, Some(100), true, Some(100), Some("def"), Some("abc"), Some(200), 0),
             BuildSyncState::BuildBehind
         );
+        // Source older than exe (build first, commit later) -> UpToDate
         assert_eq!(
-            compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some(100), 0),
+            compute_build_sync_state(true, true, true, Some(200), true, Some(200), Some("def"), None, Some(100), 0),
             BuildSyncState::UpToDate
         );
     }
@@ -393,5 +503,17 @@ mod tests {
             info.remote_url.as_deref(),
             Some("https://github.com/heng0426/GlaRelay")
         );
+        // Once deployed_commit matches HEAD (e.g. after deploy / Cargo Fresh build), must resolve to UpToDate
+        let mut deployed_gr = gr;
+        deployed_gr.deployed_commit = current_head_commit(&ws.join("GlaRelay"));
+        if deployed_gr
+            .deployed_exe
+            .as_deref()
+            .map(|p| Path::new(p).is_file())
+            .unwrap_or(false)
+        {
+            let after_deploy = inspect_git_build_info(&deployed_gr);
+            assert_eq!(after_deploy.sync_state, BuildSyncState::UpToDate);
+        }
     }
 }

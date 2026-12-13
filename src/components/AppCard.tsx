@@ -19,6 +19,8 @@ import type { ManagedAppView } from '@/types';
 interface AppCardProps {
   item: ManagedAppView;
   busyAction?: boolean;
+  draggable?: boolean;
+  isDragging?: boolean;
   onSelect: () => void;
   onOpenContextMenu: (e: MouseEvent, item: ManagedAppView) => void;
   onLaunchOrFocus: (silent?: boolean) => void;
@@ -31,6 +33,8 @@ interface AppCardProps {
 export function AppCard({
   item,
   busyAction = false,
+  draggable = false,
+  isDragging = false,
   onSelect,
   onOpenContextMenu,
   onLaunchOrFocus,
@@ -49,9 +53,16 @@ export function AppCard({
       onClick={onSelect}
       onContextMenu={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         onOpenContextMenu(e, item);
       }}
-      className="group relative flex cursor-pointer flex-col justify-between rounded-[22px] p-4 transition-transform duration-150 hover:-translate-y-0.5"
+      className={`group relative flex flex-col justify-between rounded-[22px] p-4 select-none ${
+        isDragging
+          ? 'cursor-grabbing ring-2 ring-[#007AFF]/45 shadow-[0_24px_48px_rgba(15,23,42,0.22)] dark:ring-[#4EA8FF]/50 dark:shadow-[0_24px_54px_rgba(0,0,0,0.58)]'
+          : draggable
+            ? 'cursor-grab transition-transform duration-150 hover:-translate-y-0.5'
+            : 'cursor-pointer transition-transform duration-150 hover:-translate-y-0.5'
+      }`}
     >
       {/* Top row: Icon, Name, Status Dot & Menu */}
       <div className="flex items-start gap-3">
@@ -67,7 +78,7 @@ export function AppCard({
             <AppWindow className="h-6 w-6 text-[#007AFF] dark:text-[#4EA8FF]" />
           )}
           <span
-            title={status.label}
+            data-tooltip={status.label}
             className={`absolute right-1 bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#1B202C] ${status.dotClass}`}
           />
         </div>
@@ -82,7 +93,7 @@ export function AppCard({
             )}
             {autostartEnabled && (
               <span
-                title="已开启开机自启"
+                data-tooltip="已开启开机自启"
                 className="shrink-0 text-amber-500"
               >
                 <Zap className="h-3.5 w-3.5 fill-current" />
@@ -108,7 +119,7 @@ export function AppCard({
                     onBuildAndDeploy();
                   }
                 }}
-                title={
+                data-tooltip={
                   gitBuild.syncState === 'notDeployed'
                     ? '点击直接同步产物到独立运行目录'
                     : '点击重新构建并部署最新版本'
@@ -129,6 +140,7 @@ export function AppCard({
         <button
           type="button"
           aria-label="更多操作"
+          data-tooltip="更多操作"
           onClick={(e) => {
             e.stopPropagation();
             onOpenContextMenu(e, item);
@@ -233,7 +245,7 @@ export function AppCard({
                 disabled={busyAction}
                 onClick={() => onLaunchOrFocus(true)}
                 aria-label="静默后台启动"
-                title={`后台启动 (${app.silentArgs.join(' ')})`}
+                data-tooltip={`后台启动 (${app.silentArgs.join(' ')})`}
                 className="w-9 px-0!"
               >
                 <EyeOff />

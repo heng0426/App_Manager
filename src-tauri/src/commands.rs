@@ -3,7 +3,9 @@ use crate::discovery::{
     deploy_app_binary, detect_quick_import_candidates, discover_tauri_apps, merge_discovered_apps,
     resolve_effective_exe_path,
 };
-use crate::git_build::{inspect_git_build_info, BuildRegistry, CREATE_NO_WINDOW};
+use crate::git_build::{
+    current_head_commit, inspect_git_build_info, BuildRegistry, CREATE_NO_WINDOW,
+};
 use crate::heng_backup::{
     export_heng_doc_zip, inspect_backup_zip, list_heng_doc_summaries, restore_backup_zip,
 };
@@ -160,6 +162,7 @@ impl AppState {
         views.sort_by_key(|v| v.app.order);
 
         DashboardSnapshot {
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
             settings: cfg.settings,
             apps: views,
             groups: cfg.groups,
@@ -319,6 +322,7 @@ pub async fn add_manual_app(
             repo_dir: input.repo_dir.filter(|s| !s.trim().is_empty()),
             build_output_exe: None,
             deployed_exe: None,
+            deployed_commit: None,
             custom_exe: Some(input.exe_path.trim().to_string()),
             build_command: None,
             launch_args: input.launch_args,
@@ -417,6 +421,39 @@ pub async fn restore_hidden_apps(app: AppHandle) -> Result<DashboardSnapshot, St
     refresh_and_emit_dashboard(&app)
         .await
         .ok_or_else(|| "刷新面板失败".to_string())
+}
+
+#[tauri::command]
+pub async fn reorder_apps(
+    app: AppHandle,
+    app_ids: Vec<String>,
+) -> Result<DashboardSnapshot, String> {
+    {
+        let state = app.state::<AppState>();
+        let mut cfg = state.config.write().unwrap();
+        let mut rank: HashMap<&str, i32> = HashMap::with_capacity(app_ids.len());
+        for (idx, id) in app_ids.iter().enumerate() {
+            rank.insert(id.as_str(), idx as i32);
+        }
+        let tail_start = app_ids.len() as i32;
+        let mut extra = 0i32;
+        for item in &mut cfg.apps {
+            if let Some(&pos) = rank.get(item.id.as_str()) {
+                item.order = pos;
+            } else {
+                item.order = tail_start + extra;
+                extra += 1;
+            }
+        }
+        cfg.apps.sort_by_key(|a| a.order);
+    }
+    let state = app.state::<AppState>();
+    state.persist_current_config()?;
+    let snap = refresh_and_emit_dashboard(&app)
+        .await
+        .ok_or_else(|| "刷新面板失败".to_string())?;
+    refresh_tray(&app, &snap);
+    Ok(snap)
 }
 
 pub async fn launch_or_focus_app_internal(
@@ -625,11 +662,18 @@ pub async fn deploy_app_now(app: AppHandle, app_id: String) -> Result<DashboardS
     }
 
     let dest = deploy_app_binary(&target, &deploy_root)?;
+    let head_commit = target
+        .repo_dir
+        .as_deref()
+        .and_then(|r| current_head_commit(Path::new(r)));
     {
         let state = app.state::<AppState>();
         let mut cfg = state.config.write().unwrap();
         if let Some(a) = cfg.apps.iter_mut().find(|a| a.id == app_id) {
             a.deployed_exe = Some(dest.to_string_lossy().to_string());
+            if head_commit.is_some() {
+                a.deployed_commit = head_commit;
+            }
         }
     }
     {
@@ -929,11 +973,15 @@ async fn run_build_pipeline(
         }
     };
 
+    let head_commit = current_head_commit(Path::new(&repo_dir));
     let updated_app = {
         let st = app.state::<AppState>();
         let mut cfg = st.config.write().unwrap();
         if let Some(item) = cfg.apps.iter_mut().find(|a| a.id == target.id) {
             item.deployed_exe = Some(deployed_path.to_string_lossy().to_string());
+            if head_commit.is_some() {
+                item.deployed_commit = head_commit;
+            }
         }
         let cloned = cfg.apps.iter().find(|a| a.id == target.id).cloned();
         drop(cfg);

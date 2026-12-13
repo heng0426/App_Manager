@@ -88,7 +88,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={onCreateGroup}
-          title="新建分组"
+          data-tooltip="新建分组"
           className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-[#6E7787] transition hover:bg-black/[0.07] hover:text-[#1D1D1F] dark:text-[#8692A6] dark:hover:bg-white/[0.1] dark:hover:text-white"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -143,7 +143,7 @@ export function Sidebar({
                 <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
                   <button
                     type="button"
-                    title={g.launchSilent ? '静默启动整组' : '启动整组'}
+                    data-tooltip={g.launchSilent ? '静默启动整组' : '启动整组'}
                     onClick={(e) => {
                       e.stopPropagation();
                       onLaunchGroup(g.id);
@@ -155,7 +155,7 @@ export function Sidebar({
                   {runningInGroup > 0 && (
                     <button
                       type="button"
-                      title="关闭整组"
+                      data-tooltip="关闭整组"
                       onClick={(e) => {
                         e.stopPropagation();
                         onCloseGroup(g.id);

@@ -94,6 +94,8 @@ pub struct ManagedApp {
     pub repo_dir: Option<String>,
     pub build_output_exe: Option<String>,
     pub deployed_exe: Option<String>,
+    #[serde(default)]
+    pub deployed_commit: Option<String>,
     pub custom_exe: Option<String>,
     pub build_command: Option<String>,
     #[serde(default)]
@@ -300,6 +302,7 @@ pub struct BuildLogEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardSnapshot {
+    pub app_version: String,
     pub settings: AppSettings,
     pub apps: Vec<ManagedAppView>,
     pub groups: Vec<AppGroup>,

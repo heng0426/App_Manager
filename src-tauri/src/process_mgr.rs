@@ -583,6 +583,7 @@ mod tests {
             repo_dir: None,
             build_output_exe: Some(r"D:\Develop\Build\cargo-target\glarelay\release\GlaRelay.exe".into()),
             deployed_exe: Some(r"D:\Tools\HengApps\GlaRelay\GlaRelay.exe".into()),
+            deployed_commit: None,
             custom_exe: None,
             build_command: None,
             launch_args: vec![],

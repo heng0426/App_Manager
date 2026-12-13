@@ -42,6 +42,7 @@ export interface ManagedApp {
   repoDir: string | null;
   buildOutputExe: string | null;
   deployedExe: string | null;
+  deployedCommit: string | null;
   customExe: string | null;
   buildCommand: string | null;
   launchArgs: string[];
@@ -152,6 +153,7 @@ export interface BuildLogEvent {
 }
 
 export interface DashboardSnapshot {
+  appVersion: string;
   settings: AppSettings;
   apps: ManagedAppView[];
   groups: AppGroup[];

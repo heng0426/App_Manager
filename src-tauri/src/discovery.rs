@@ -178,6 +178,7 @@ fn parse_tauri_project(
         repo_dir: Some(repo_dir.to_string_lossy().to_string()),
         build_output_exe: Some(build_output_exe.to_string_lossy().to_string()),
         deployed_exe,
+        deployed_commit: None,
         custom_exe: None,
         build_command: Some(build_command),
         launch_args: Vec::new(),

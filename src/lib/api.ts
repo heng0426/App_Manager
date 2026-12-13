@@ -32,6 +32,7 @@ export const api = {
     invoke<DashboardSnapshot>('update_app', { input }),
   removeApp: (appId: string) => invoke<DashboardSnapshot>('remove_app', { appId }),
   restoreHiddenApps: () => invoke<DashboardSnapshot>('restore_hidden_apps'),
+  reorderApps: (appIds: string[]) => invoke<DashboardSnapshot>('reorder_apps', { appIds }),
 
   launchOrFocusApp: (appId: string, silent = false) =>
     invoke<string>('launch_or_focus_app', { appId, silent }),

@@ -80,7 +80,7 @@ export function TitleBar({
         <div className="flex shrink-0 items-center gap-2">
           {hotkeyLabel && (
             <span
-              title={hotkeyConflict ?? `全局呼出快捷键：${hotkeyLabel}`}
+              data-tooltip={hotkeyConflict ?? `全局呼出快捷键：${hotkeyLabel}`}
               className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium tabular-nums sm:inline-flex ${
                 hotkeyConflict
                   ? 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300'
@@ -129,6 +129,7 @@ export function TitleBar({
             <GlassButtonGroupItem
               onClick={handleMinimize}
               aria-label="最小化"
+              data-tooltip="最小化"
               className="px-2.5!"
             >
               <Minus />
@@ -136,6 +137,7 @@ export function TitleBar({
             <GlassButtonGroupItem
               onClick={handleToggleMax}
               aria-label={maximized ? '还原' : '最大化'}
+              data-tooltip={maximized ? '还原' : '最大化'}
               className="px-2.5!"
             >
               {maximized ? <Copy /> : <Square />}
@@ -144,6 +146,7 @@ export function TitleBar({
             <GlassButtonGroupItem
               onClick={handleClose}
               aria-label="关闭"
+              data-tooltip="关闭"
               className="px-2.5! text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
             >
               <X />

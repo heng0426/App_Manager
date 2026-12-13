@@ -3,6 +3,7 @@ import { Skull } from 'lucide-react';
 import { AppContextMenu, type ContextMenuState } from '@/components/AppContextMenu';
 import { AppDetailDrawer } from '@/components/AppDetailDrawer';
 import { AppGrid } from '@/components/AppGrid';
+import { AppTooltipHost } from '@/components/AppTooltipHost';
 import { BackupView } from '@/components/BackupView';
 import { BuildLogDrawer } from '@/components/BuildLogDrawer';
 import { SettingsView } from '@/components/SettingsView';
@@ -105,6 +106,20 @@ export default function App() {
   );
 
   useEffect(() => {
+    const onGlobalContextMenu = (e: globalThis.MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) {
+        return;
+      }
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', onGlobalContextMenu);
+    return () => {
+      document.removeEventListener('contextmenu', onGlobalContextMenu);
+    };
+  }, []);
+
+  useEffect(() => {
     void loadDashboard(true);
     let unlistenDash: (() => void) | undefined;
     let unlistenBuild: (() => void) | undefined;
@@ -155,7 +170,11 @@ export default function App() {
     if (nav.kind === 'running') {
       list = list.filter((a) => a.runtime.state !== 'stopped');
     } else if (nav.kind === 'group' && activeGroup) {
-      list = list.filter((a) => activeGroup.appIds.includes(a.app.id));
+      const orderMap = new Map(activeGroup.appIds.map((id, idx) => [id, idx]));
+      list = list
+        .filter((a) => orderMap.has(a.app.id))
+        .slice()
+        .sort((a, b) => (orderMap.get(a.app.id) ?? 0) - (orderMap.get(b.app.id) ?? 0));
     }
     const q = search.trim().toLowerCase();
     if (q) {
@@ -168,6 +187,9 @@ export default function App() {
     }
     return list;
   }, [apps, nav, activeGroup, search]);
+
+  const canReorder =
+    search.trim().length === 0 && (nav.kind === 'all' || (nav.kind === 'group' && !!activeGroup));
 
   const selectedApp = useMemo(
     () => apps.find((a) => a.app.id === selectedAppId) ?? null,
@@ -453,6 +475,47 @@ export default function App() {
     setContextMenu({ x: e.clientX, y: e.clientY, item });
   }, []);
 
+  const handleReorderVisible = useCallback(
+    async (nextIds: string[]) => {
+      if (nav.kind === 'group' && activeGroup) {
+        const updatedGroup: AppGroup = { ...activeGroup, appIds: nextIds };
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                groups: prev.groups.map((g) => (g.id === updatedGroup.id ? updatedGroup : g)),
+              }
+            : prev,
+        );
+        try {
+          const snap = await api.saveGroup(updatedGroup);
+          applySnapshot(snap);
+        } catch (e) {
+          notify('error', `保存分组排序失败: ${String(e)}`);
+        }
+        return;
+      }
+
+      if (nav.kind === 'all') {
+        const rank = new Map(nextIds.map((id, idx) => [id, idx]));
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const reordered = prev.apps
+            .slice()
+            .sort((a, b) => (rank.get(a.app.id) ?? 9999) - (rank.get(b.app.id) ?? 9999));
+          return { ...prev, apps: reordered };
+        });
+        try {
+          const snap = await api.reorderApps(nextIds);
+          applySnapshot(snap);
+        } catch (e) {
+          notify('error', `保存排序失败: ${String(e)}`);
+        }
+      }
+    },
+    [nav, activeGroup, applySnapshot, notify],
+  );
+
   return (
     <div className="app-ambient-bg flex h-screen w-screen flex-col overflow-hidden">
       <TitleBar
@@ -486,6 +549,7 @@ export default function App() {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
+              appVersion={snapshot.appVersion || '1.0.0'}
               settings={snapshot.settings}
               hotkeyConflict={snapshot.hotkeyConflict}
               selfDataDir={snapshot.selfDataDir}
@@ -509,6 +573,7 @@ export default function App() {
               filteredApps={filteredApps}
               activeGroup={activeGroup}
               sectionTitle={sectionTitle}
+              canReorder={canReorder}
               search={search}
               onSearchChange={setSearch}
               viewMode={viewMode}
@@ -516,6 +581,7 @@ export default function App() {
               busyAppId={busyAppId}
               onAddApp={() => setAddOpen(true)}
               onSelectApp={setSelectedAppId}
+              onReorder={(ids) => void handleReorderVisible(ids)}
               onOpenContextMenu={handleOpenContextMenu}
               onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
               onCloseApp={(id) => void handleCloseApp(id)}
@@ -662,6 +728,7 @@ export default function App() {
         </GlassDialogContent>
       </GlassDialog>
 
+      <AppTooltipHost />
       <GlassToaster side="bottom" align="end" title="通知" />
     </div>
   );
