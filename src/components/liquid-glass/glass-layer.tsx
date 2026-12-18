@@ -1000,8 +1000,9 @@ export function GlassLayer({
             paint: (around, reach) => {
               const r = host.getBoundingClientRect()
               const box = { left: r.left + (r.width - w) / 2 - padX, top: r.top + (r.height - h) / 2 - padTop, width: w + 2 * padX + spare, height: h + padTop + padBottom }
-              drawAround(around, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
-                skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
+              const root = (backdrop ? host.closest(backdrop) : host.parentElement?.closest('[data-glass-plane]')) ?? document.body
+              drawAround(around, root, box, reach, {
+                skip: (el) => el === host || (el !== root && el.hasAttribute('data-glass-skip')) || (!!except && el.matches(except)),
                 onStale: dirty,
               })
             },
@@ -1015,7 +1016,7 @@ export function GlassLayer({
                   page.fill = fill
                   back.fillStyle = fill
                   back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
-                  const root = (backdrop ? host.closest(backdrop) : null) ?? document.body
+                  const root = (backdrop ? host.closest(backdrop) : host.parentElement?.closest('[data-glass-plane]')) ?? document.body
                   const r = host.getBoundingClientRect()
                   const lx = r.left + (r.width - w) / 2
                   const ly = r.top + (r.height - h) / 2
@@ -1115,7 +1116,7 @@ export function GlassLayer({
                       region: reach,
                       // (What is pinned to the viewport is pictured where the glass itself is, not in the room around it.)
                       pinnedIn: region,
-                      skip: (el) => el === host || el.hasAttribute('data-glass-skip') || !!view.near?.includes(el) || (!!except && el.matches(except)),
+                      skip: (el) => el === host || (el !== root && el.hasAttribute('data-glass-skip')) || !!view.near?.includes(el) || (!!except && el.matches(except)),
                       onStale: () => {
                         page.stale = true
                         view.dirty = true

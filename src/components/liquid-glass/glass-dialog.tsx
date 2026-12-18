@@ -192,6 +192,7 @@ export function GlassDialogContent({ children, className = '', dim = DIM, tint =
       )}
       <DialogContent
         data-glass-skip=""
+        data-glass-plane=""
         inline={inline}
         onKeyDown={(event) => {
           // Command-Period cancels, as it does an alert on Apple platforms: it is Escape.

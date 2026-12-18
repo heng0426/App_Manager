@@ -161,7 +161,7 @@ export function AddAndroidDialog({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                   显示名称（留空自动读取 app_name）
                 </span>
                 <GlassInput
@@ -169,6 +169,7 @@ export function AddAndroidDialog({
                   value={projectName}
                   onValueChange={setProjectName}
                   placeholder="可选"
+                  className="w-full"
                 />
               </label>
             </div>
@@ -211,22 +212,23 @@ export function AddAndroidDialog({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">显示名称</span>
+                  <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">显示名称</span>
                   <GlassInput
                     size="sm"
                     value={apkName}
                     onValueChange={setApkName}
                     placeholder="自动填充"
+                    className="w-full"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">包名</span>
+                  <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">包名</span>
                   <GlassInput
                     size="sm"
                     value={apkPackage}
                     onValueChange={setApkPackage}
                     placeholder="com.example.app"
-                    className="font-mono-code"
+                    className="w-full font-mono-code"
                   />
                 </label>
               </div>
@@ -450,7 +452,7 @@ export function WifiAdbDialog({
           ) : (
             <div className="space-y-3">
               <label className="block space-y-1">
-                <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                   配对 IP 与端口（手机「使用配对码配对设备」）
                 </span>
                 <GlassInput
@@ -458,17 +460,17 @@ export function WifiAdbDialog({
                   value={pairEndpoint}
                   onValueChange={setPairEndpoint}
                   placeholder="192.168.1.100:37123"
-                  className="font-mono-code"
+                  className="w-full font-mono-code"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">6 位配对码</span>
+                <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">6 位配对码</span>
                 <GlassInput
                   size="sm"
                   value={pairCode}
                   onValueChange={setPairCode}
                   placeholder="123456"
-                  className="font-mono-code"
+                  className="w-full font-mono-code"
                 />
               </label>
               <GlassButton

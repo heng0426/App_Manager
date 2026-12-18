@@ -308,28 +308,30 @@ export function SettingsView({
           </div>
 
           <div className="grid grid-cols-1 gap-3 border-t border-black/[0.06] pt-3 sm:grid-cols-2 dark:border-white/[0.07]">
-            <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">JAVA_HOME</span>
+            <label className="block space-y-1.5">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">JAVA_HOME</span>
               <GlassInput
                 size="sm"
                 value={draft.android.jdkHome}
                 onValueChange={(v) => updateAndroidDraft('jdkHome', v)}
                 placeholder={androidToolchain.javaHome ?? '自动探测'}
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">ANDROID_HOME</span>
+            <label className="block space-y-1.5">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                ANDROID_HOME
+              </span>
               <GlassInput
                 size="sm"
                 value={draft.android.sdkRoot}
                 onValueChange={(v) => updateAndroidDraft('sdkRoot', v)}
                 placeholder={androidToolchain.sdkRoot ?? '自动探测'}
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+            <label className="block space-y-1.5">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                 GRADLE_USER_HOME
               </span>
               <GlassInput
@@ -337,11 +339,11 @@ export function SettingsView({
                 value={draft.android.gradleUserHome}
                 onValueChange={(v) => updateAndroidDraft('gradleUserHome', v)}
                 placeholder={androidToolchain.gradleUserHome ?? '自动探测'}
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+            <label className="block space-y-1.5">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                 ANDROID_USER_HOME
               </span>
               <GlassInput
@@ -349,7 +351,7 @@ export function SettingsView({
                 value={draft.android.androidUserHome}
                 onValueChange={(v) => updateAndroidDraft('androidUserHome', v)}
                 placeholder={androidToolchain.androidUserHome ?? '自动探测'}
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
           </div>

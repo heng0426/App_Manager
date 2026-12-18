@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type MouseEvent,
+  type SetStateAction,
+} from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -43,6 +52,8 @@ import type {
 } from '@/types';
 
 interface AndroidViewProps {
+  snapshot: AndroidDashboardSnapshot | null;
+  onSnapshotChange: Dispatch<SetStateAction<AndroidDashboardSnapshot | null>>;
   onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
   onBuildStarted: (taskId: string, appName: string) => void;
   onOpenBuildLog: () => void;
@@ -61,6 +72,8 @@ type DangerConfirm =
   | { kind: 'remove'; item: AndroidAppView };
 
 export function AndroidView({
+  snapshot: snap,
+  onSnapshotChange: setSnap,
   onNotify,
   onBuildStarted,
   onOpenBuildLog,
@@ -68,8 +81,6 @@ export function AndroidView({
   onOpenPath,
   onOpenUrl,
 }: AndroidViewProps) {
-  const [snap, setSnap] = useState<AndroidDashboardSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
@@ -88,7 +99,12 @@ export function AndroidView({
   const [dangerConfirm, setDangerConfirm] = useState<DangerConfirm | null>(null);
 
   const inFlightRef = useRef(false);
-  const selectedSerialRef = useRef<string | null>(null);
+  const selectedSerialRef = useRef<string | null>(snap?.selectedSerial ?? null);
+  const hasInitialSnapRef = useRef(snap !== null);
+
+  useEffect(() => {
+    selectedSerialRef.current = snap?.selectedSerial ?? null;
+  }, [snap?.selectedSerial]);
 
   const loadSnapshot = useCallback(
     async (rescan = false, silent = false) => {
@@ -103,34 +119,26 @@ export function AndroidView({
         if (!silent) onNotify('error', `刷新 Android 状态失败: ${String(e)}`);
       } finally {
         inFlightRef.current = false;
-        setLoading(false);
         if (!silent) setRefreshing(false);
       }
     },
-    [onNotify],
+    [onNotify, setSnap],
   );
 
   useEffect(() => {
-    void loadSnapshot(true, false);
-    let unlisten: (() => void) | undefined;
-    void api
-      .onAndroidUpdated((next) => {
-        selectedSerialRef.current = next.selectedSerial;
-        setSnap(next);
-      })
-      .then((fn) => {
-        unlisten = fn;
-      });
+    // Already preloaded in App.tsx: refresh silently in background without showing a scanning screen.
+    void loadSnapshot(false, hasInitialSnapRef.current);
 
     const timer = window.setInterval(() => {
       void loadSnapshot(false, true);
     }, 5000);
 
     return () => {
-      unlisten?.();
       window.clearInterval(timer);
     };
   }, [loadSnapshot]);
+
+  const loading = snap === null;
 
   const devices = snap?.devices ?? [];
   const selectedSerial = snap?.selectedSerial ?? null;
