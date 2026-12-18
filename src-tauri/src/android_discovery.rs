@@ -454,6 +454,7 @@ pub fn parse_android_project(
         project_dir: Some(project_dir.to_string_lossy().to_string()),
         module_dir: module_dir.to_string(),
         build_variant,
+        build_variant_manual: false,
         custom_gradle_task: None,
         custom_apk_path: None,
         archived_apk_path,
@@ -1259,6 +1260,16 @@ pub fn merge_discovered_android_apps(config: &mut AppConfig, discovered: Vec<And
                 existing.source_icon_path = fresh.source_icon_path;
                 changed = true;
             }
+            if existing.source_kind == AndroidSourceKind::DiscoveredGradle
+                && !existing.build_variant_manual
+                && existing.build_variant != fresh.build_variant
+            {
+                existing.build_variant = fresh.build_variant;
+                if fresh.archived_apk_path.is_some() {
+                    existing.archived_apk_path = fresh.archived_apk_path.clone();
+                }
+                changed = true;
+            }
             if existing.archived_apk_path.is_none() && fresh.archived_apk_path.is_some() {
                 existing.archived_apk_path = fresh.archived_apk_path;
                 changed = true;
@@ -1530,6 +1541,53 @@ android {
             AndroidBuildVariant::Debug
         };
         assert_eq!(muse.build_variant, expected_muse_variant);
+    }
+
+    #[test]
+    fn merge_discovered_upgrades_debug_to_release_unless_manually_pinned() {
+        let mut cfg = AppConfig::default();
+        let make = |variant: AndroidBuildVariant, manual: bool, apk: &str| AndroidApp {
+            id: "android:Muse_Helm".to_string(),
+            name: "Muse_Helm".to_string(),
+            source_kind: AndroidSourceKind::DiscoveredGradle,
+            package_name: "com.musehelm.app".to_string(),
+            launch_activity: Some(".MainActivity".to_string()),
+            repo_dir: Some(r"E:\Code\GitHub\Muse_Helm".to_string()),
+            project_dir: Some(r"E:\Code\GitHub\Muse_Helm\android".to_string()),
+            module_dir: "app".to_string(),
+            build_variant: variant,
+            build_variant_manual: manual,
+            custom_gradle_task: None,
+            custom_apk_path: None,
+            archived_apk_path: Some(apk.to_string()),
+            archived_commit: None,
+            source_icon_path: None,
+            hidden: false,
+            order: 0,
+        };
+
+        cfg.android_apps.push(make(
+            AndroidBuildVariant::Debug,
+            false,
+            r"D:\Tools\HengApps\Android\Muse_Helm\musehelm-debug.apk",
+        ));
+        let fresh = make(
+            AndroidBuildVariant::Release,
+            false,
+            r"D:\Tools\HengApps\Android\Muse_Helm\musehelm-release.apk",
+        );
+        assert!(merge_discovered_android_apps(&mut cfg, vec![fresh.clone()]));
+        assert_eq!(cfg.android_apps[0].build_variant, AndroidBuildVariant::Release);
+        assert_eq!(
+            cfg.android_apps[0].archived_apk_path.as_deref(),
+            Some(r"D:\Tools\HengApps\Android\Muse_Helm\musehelm-release.apk")
+        );
+
+        // If user explicitly pinned Debug, auto-discovery must not override it.
+        cfg.android_apps[0].build_variant = AndroidBuildVariant::Debug;
+        cfg.android_apps[0].build_variant_manual = true;
+        assert!(!merge_discovered_android_apps(&mut cfg, vec![fresh]));
+        assert_eq!(cfg.android_apps[0].build_variant, AndroidBuildVariant::Debug);
     }
 
     #[test]

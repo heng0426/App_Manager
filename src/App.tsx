@@ -585,7 +585,7 @@ export default function App() {
         const snap = await api.updateSettings(next);
         applySnapshot(snap);
         void api
-          .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+          .getAndroidDashboard(null, false)
           .then(setAndroidSnapshot)
           .catch(() => {});
         notify('success', '设置已保存');
@@ -675,7 +675,7 @@ export default function App() {
         onRefresh={() => {
           void loadDashboard(true);
           void api
-            .getAndroidDashboard(selectedAndroidSerial, false)
+            .getAndroidDashboard(null, false)
             .then(setAndroidSnapshot)
             .catch(() => {});
         }}
@@ -737,7 +737,7 @@ export default function App() {
                 const snap = await api.rescanWorkspace();
                 applySnapshot(snap);
                 void api
-                  .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+                  .getAndroidDashboard(null, false)
                   .then(setAndroidSnapshot)
                   .catch(() => {});
                 notify(
@@ -749,7 +749,7 @@ export default function App() {
                 const snap = await api.restoreHiddenApps();
                 applySnapshot(snap);
                 void api
-                  .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+                  .getAndroidDashboard(null, false)
                   .then(setAndroidSnapshot)
                   .catch(() => {});
                 notify('success', '已恢复所有隐藏的自动发现项目');

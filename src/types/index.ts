@@ -291,6 +291,7 @@ export interface AndroidApp {
   projectDir: string | null;
   moduleDir: string;
   buildVariant: AndroidBuildVariant;
+  buildVariantManual?: boolean;
   customGradleTask: string | null;
   customApkPath: string | null;
   archivedApkPath: string | null;

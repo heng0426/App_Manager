@@ -35,7 +35,7 @@ use crate::tray::refresh_tray;
 use crate::apply_window_theme;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use sysinfo::System;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -59,6 +59,7 @@ pub struct AppState {
     pub android_icon_cache: RwLock<HashMap<String, Option<String>>>,
     pub builds: Arc<BuildRegistry>,
     pub last_tray_sig: Mutex<String>,
+    pub android_selection_seq: AtomicU64,
 }
 
 impl AppState {
@@ -80,7 +81,16 @@ impl AppState {
             android_icon_cache: RwLock::new(HashMap::new()),
             builds: Arc::new(BuildRegistry::default()),
             last_tray_sig: Mutex::new(String::new()),
+            android_selection_seq: AtomicU64::new(0),
         }
+    }
+
+    pub fn next_android_selection_seq(&self) -> u64 {
+        self.android_selection_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn current_android_selection_seq(&self) -> u64 {
+        self.android_selection_seq.load(Ordering::SeqCst)
     }
 
     pub fn invalidate_git_cache(&self) {
