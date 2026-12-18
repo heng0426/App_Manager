@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Bug,
   Download,
@@ -19,6 +19,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react';
+import { SlideOverDrawer } from '@/components/SlideOverDrawer';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
@@ -76,9 +77,13 @@ export function AndroidDetailDrawer({
   const [archivedApkPath, setArchivedApkPath] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const lastItemRef = useRef<AndroidAppView | null>(null);
+  if (item) lastItemRef.current = item;
+  const displayItem = item ?? lastItemRef.current;
+
   const appId = item?.app.id ?? null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!item) return;
     const { app } = item;
     setName(app.name);
@@ -90,9 +95,9 @@ export function AndroidDetailDrawer({
     setArchivedApkPath(app.archivedApkPath ?? '');
   }, [appId, item?.app.buildVariant, item?.app.archivedApkPath]);
 
-  if (!item) return null;
+  if (!displayItem) return null;
 
-  const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
+  const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = displayItem;
   const sync = androidSyncMeta(gitBuild.syncState);
   const hasProject = Boolean(app.projectDir);
   const installed = Boolean(deviceState?.installed);
@@ -120,15 +125,11 @@ export function AndroidDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div
-        className="flex-1 bg-black/18 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
-      />
-      <aside
-        data-glass-plane=""
-        className="flex h-full w-[460px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94"
-      >
+    <SlideOverDrawer
+      open={Boolean(item)}
+      onClose={onClose}
+      widthClassName="w-[460px] max-w-[92vw]"
+    >
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-black/[0.07] bg-white/80 dark:border-white/[0.12] dark:bg-white/[0.08]">
@@ -218,7 +219,7 @@ export function AndroidDetailDrawer({
                 </GlassButton>
                 <GlassButton
                   size="sm"
-                  onClick={() => onCaptureCrashLog(item)}
+                  onClick={() => onCaptureCrashLog(displayItem)}
                   icon={<Bug />}
                   iconPosition="start"
                   className="px-3!"
@@ -227,7 +228,7 @@ export function AndroidDetailDrawer({
                 </GlassButton>
                 <GlassButton
                   size="sm"
-                  onClick={() => onClearData(item)}
+                  onClick={() => onClearData(displayItem)}
                   icon={<Eraser />}
                   iconPosition="start"
                   className="px-3!"
@@ -236,7 +237,7 @@ export function AndroidDetailDrawer({
                 </GlassButton>
                 <GlassButton
                   size="sm"
-                  onClick={() => onUninstall(item)}
+                  onClick={() => onUninstall(displayItem)}
                   icon={<Unplug />}
                   iconPosition="start"
                   className="px-3! text-rose-600 dark:text-rose-400"
@@ -300,7 +301,7 @@ export function AndroidDetailDrawer({
                   {gitBuild.dirtyCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => onOpenGitCommit(item)}
+                      onClick={() => onOpenGitCommit(displayItem)}
                       className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-orange-500/14 px-2 py-0.5 text-[11px] font-medium text-orange-700 hover:brightness-95 dark:text-orange-300"
                     >
                       <GitCommitHorizontal className="h-3 w-3" />
@@ -461,7 +462,7 @@ export function AndroidDetailDrawer({
         <div className="flex items-center justify-between border-t border-black/[0.07] px-5 py-3.5 dark:border-white/[0.08]">
           <GlassButton
             size="sm"
-            onClick={() => onRemoveApp(item)}
+            onClick={() => onRemoveApp(displayItem)}
             icon={<Trash2 />}
             iconPosition="start"
             className="px-3! text-rose-600 dark:text-rose-400"
@@ -480,7 +481,6 @@ export function AndroidDetailDrawer({
             {saving ? '保存中…' : '保存配置'}
           </GlassButton>
         </div>
-      </aside>
-    </div>
+    </SlideOverDrawer>
   );
 }
