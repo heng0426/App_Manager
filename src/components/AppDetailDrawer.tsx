@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   AppWindow,
   ExternalLink,
@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { SlideOverDrawer } from '@/components/SlideOverDrawer';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
@@ -75,9 +76,13 @@ export function AppDetailDrawer({
   const [probeLabel, setProbeLabel] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const lastItemRef = useRef<ManagedAppView | null>(null);
+  if (item) lastItemRef.current = item;
+  const displayItem = item ?? lastItemRef.current;
+
   const appId = item?.app.id ?? null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!item) return;
     const { app } = item;
     setName(app.name);
@@ -91,9 +96,9 @@ export function AppDetailDrawer({
     setProbeLabel(app.probe.label ?? '');
   }, [appId]);
 
-  if (!item) return null;
+  if (!displayItem) return null;
 
-  const { app, runtime, gitBuild, probeStatus, hengDoc, iconDataUrl, autostartEnabled } = item;
+  const { app, runtime, gitBuild, probeStatus, hengDoc, iconDataUrl, autostartEnabled } = displayItem;
   const isRunning = runtime.state !== 'stopped';
   const st = runStateMeta(runtime.state);
   const sync = buildSyncMeta(gitBuild.syncState);
@@ -128,15 +133,11 @@ export function AppDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div
-        className="flex-1 bg-black/18 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
-      />
-      <aside
-        data-glass-plane=""
-        className="flex h-full w-[450px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94"
-      >
+    <SlideOverDrawer
+      open={Boolean(item)}
+      onClose={onClose}
+      widthClassName="w-[450px] max-w-[92vw]"
+    >
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-black/[0.07] bg-white/80 dark:border-white/[0.12] dark:bg-white/[0.08]">
@@ -156,7 +157,7 @@ export function AppDetailDrawer({
               </span>
             </div>
             <div className="mt-0.5 truncate font-mono-code text-[11px] text-[#6E7787] dark:text-[#8E9AB0]">
-              {item.effectiveExePath ?? '尚未配置路径'}
+              {displayItem.effectiveExePath ?? '尚未配置路径'}
             </div>
           </div>
           <button
@@ -204,10 +205,10 @@ export function AppDetailDrawer({
                 </GlassButton>
               </>
             )}
-            {item.effectiveExePath && (
+            {displayItem.effectiveExePath && (
               <GlassButton
                 size="sm"
-                onClick={() => onOpenPath(item.effectiveExePath!)}
+                onClick={() => onOpenPath(displayItem.effectiveExePath!)}
                 icon={<FolderOpen />}
                 iconPosition="start"
                 className="px-3!"
@@ -321,13 +322,13 @@ export function AppDetailDrawer({
                 <GlassButton
                   size="sm"
                   material="tinted"
-                  disabled={item.isBuilding}
+                  disabled={displayItem.isBuilding}
                   onClick={() => onBuildAndDeploy(app.id)}
                   icon={<Hammer />}
                   iconPosition="start"
                   className="bg-[#007AFF] px-3! text-white"
                 >
-                  {item.isBuilding ? '构建中…' : '重编并部署'}
+                  {displayItem.isBuilding ? '构建中…' : '重编并部署'}
                 </GlassButton>
                 {gitBuild.buildExeExists && (
                   <GlassButton
@@ -343,7 +344,7 @@ export function AppDetailDrawer({
                 {gitBuild.dirtyCount > 0 && (
                   <GlassButton
                     size="sm"
-                    onClick={() => onOpenGitCommit(item)}
+                    onClick={() => onOpenGitCommit(displayItem)}
                     icon={<GitCommitHorizontal />}
                     iconPosition="start"
                     className="px-3! text-orange-700 dark:text-orange-300"
@@ -384,7 +385,7 @@ export function AppDetailDrawer({
                 <div className="text-[13px] font-medium">Windows 开机自启</div>
                 <div className="text-[11px] text-[#7D8796]">
                   {autostartEnabled
-                    ? `注册表项：${item.autostartEntryName ?? app.name}`
+                    ? `注册表项：${displayItem.autostartEntryName ?? app.name}`
                     : '写入 HKCU\\...\\Run（带静默参数）'}
                 </div>
               </div>
@@ -550,7 +551,7 @@ export function AppDetailDrawer({
             <div className="flex items-center justify-between pt-2">
               <GlassButton
                 size="sm"
-                onClick={() => onRemoveApp(item)}
+                onClick={() => onRemoveApp(displayItem)}
                 icon={<Trash2 />}
                 iconPosition="start"
                 className="px-3! text-rose-600 dark:text-rose-400"
@@ -571,7 +572,6 @@ export function AppDetailDrawer({
             </div>
           </section>
         </div>
-      </aside>
-    </div>
+    </SlideOverDrawer>
   );
 }

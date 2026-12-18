@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, OctagonX, Terminal, X, XCircle } from 'lucide-react';
+import { SlideOverDrawer } from '@/components/SlideOverDrawer';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { buildStageLabel, formatTimestamp, isBuildActive } from '@/lib/format';
 import type { BuildTaskSummary } from '@/types';
@@ -33,18 +34,13 @@ export function BuildLogDrawer({
     }
   }, [open, autoScroll, activeTask?.logs.length]);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div
-        className="flex-1 bg-black/18 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
-      <aside
-        data-glass-plane=""
-        className="flex h-full w-[580px] max-w-[94vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/94 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#111623]/95"
-      >
+    <SlideOverDrawer
+      open={open}
+      onClose={onClose}
+      widthClassName="w-[580px] max-w-[94vw]"
+      panelClassName="bg-[#F5F7FB]/94 dark:bg-[#111623]/95"
+    >
         <div className="flex items-center justify-between border-b border-black/[0.07] px-5 py-3.5 dark:border-white/[0.08]">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-[#007AFF]" />
@@ -172,7 +168,6 @@ export function BuildLogDrawer({
             </div>
           </div>
         )}
-      </aside>
-    </div>
+    </SlideOverDrawer>
   );
 }

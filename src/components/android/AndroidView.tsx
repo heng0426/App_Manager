@@ -378,7 +378,7 @@ export function AndroidView({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Top ADB Device Bar */}
-      <div className="shrink-0 space-y-3 px-5 pt-4 pb-3">
+      <div className="shrink-0 space-y-3 px-5 pt-4 pb-1">
         <GlassCard className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="flex items-center gap-2">
@@ -506,7 +506,7 @@ export function AndroidView({
       </div>
 
       {/* Scrollable Grid */}
-      <div className="flex-1 overflow-y-auto px-5 pb-6">
+      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6">
         {loading ? (
           <div className="flex h-48 items-center justify-center gap-2 text-[13px] text-[#7D8796]">
             <Loader2 className="h-4 w-4 animate-spin" />

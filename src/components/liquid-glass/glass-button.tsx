@@ -55,10 +55,25 @@ const sizes: Record<GlassButtonSize, string> = {
 
 // The look before the glass draws (first paint, and the permanent look without WebGL2).
 const fallback: Record<GlassMaterial, string> = {
-  // Text follows the glass's own tone once it draws, so it reads on any backdrop.
-  clear:
-    'border border-black/10 bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
+  clear: 'border border-black/10 bg-white/60 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10',
   tinted: '',
+}
+
+// Text follows the glass's own tone once it draws, unless the caller sets an explicit text colour.
+const autoText =
+  'text-neutral-900 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
+
+function hasExplicitTextColor(cls: string): boolean {
+  return cls.split(/\s+/).some((token) => {
+    const bare = token.replace(/^(?:[a-z0-9-]+:)*!?/, '')
+    if (!bare.startsWith('text-')) return false
+    const val = bare.slice(5)
+    if (/^(?:xs|sm|base|lg|[2-9]?xl|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/.test(val)) {
+      return false
+    }
+    if (/^\[[\d.]+(?:px|rem|em|%|vw|vh)\]$/.test(val)) return false
+    return true
+  })
 }
 
 export function GlassButton({
@@ -79,7 +94,8 @@ export function GlassButton({
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const own = asChild ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}` : className
   const corners = /(^|\s)!?rounded-/.test(own) ? '' : 'rounded-full'
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`
+  const textTone = material === 'clear' && !hasExplicitTextColor(own) ? autoText : ''
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]} ${textTone}`
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
