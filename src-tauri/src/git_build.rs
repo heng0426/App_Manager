@@ -512,6 +512,7 @@ impl BuildRegistry {
                         | BuildStage::Stopping
                         | BuildStage::Building
                         | BuildStage::Deploying
+                        | BuildStage::Installing
                         | BuildStage::Restarting
                 )
         })

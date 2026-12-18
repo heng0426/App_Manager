@@ -1,3 +1,7 @@
+use crate::android_discovery::{
+    compute_default_archive_apk_path, discover_android_apps, merge_discovered_android_apps,
+    resolve_android_toolchain,
+};
 use crate::autostart_mgr::{list_hkcu_run_entries, match_app_autostart, set_app_autostart};
 use crate::discovery::{
     deploy_app_binary, detect_quick_import_candidates, discover_tauri_apps, merge_discovered_apps,
@@ -52,6 +56,7 @@ pub struct AppState {
     pub sys: Mutex<System>,
     pub git_cache: RwLock<HashMap<String, GitBuildInfo>>,
     pub icon_cache: RwLock<HashMap<String, Option<String>>>,
+    pub android_icon_cache: RwLock<HashMap<String, Option<String>>>,
     pub builds: Arc<BuildRegistry>,
     pub last_tray_sig: Mutex<String>,
 }
@@ -72,6 +77,7 @@ impl AppState {
             sys: Mutex::new(System::new()),
             git_cache: RwLock::new(HashMap::new()),
             icon_cache: RwLock::new(HashMap::new()),
+            android_icon_cache: RwLock::new(HashMap::new()),
             builds: Arc::new(BuildRegistry::default()),
             last_tray_sig: Mutex::new(String::new()),
         }
@@ -163,6 +169,9 @@ impl AppState {
 
         views.sort_by_key(|v| v.app.order);
 
+        let android_app_count = cfg.android_apps.iter().filter(|a| !a.hidden).count();
+        let android_toolchain = resolve_android_toolchain(&cfg.settings.android);
+
         DashboardSnapshot {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             settings: cfg.settings,
@@ -172,6 +181,8 @@ impl AppState {
             active_builds: self.builds.list_tasks(),
             self_data_dir: self.data_dir.to_string_lossy().to_string(),
             heng_doc_root: self.heng_doc_root.to_string_lossy().to_string(),
+            android_app_count,
+            android_toolchain,
         }
     }
 
@@ -194,6 +205,10 @@ impl AppState {
         save_config(&self.data_dir, &cfg)
     }
 
+    pub fn persist_config_public(&self) -> Result<(), String> {
+        self.persist_current_config()
+    }
+
     pub fn sync_discovered_apps(&self) -> Result<bool, String> {
         let (ws_root, deploy_root) = {
             let cfg = self.config.read().unwrap();
@@ -203,14 +218,18 @@ impl AppState {
             )
         };
         let discovered = discover_tauri_apps(&ws_root, &deploy_root, &self.heng_doc_root);
+        let discovered_android = discover_android_apps(&ws_root, &deploy_root);
         let changed = {
             let mut cfg = self.config.write().unwrap();
-            merge_discovered_apps(&mut cfg, discovered)
+            let c1 = merge_discovered_apps(&mut cfg, discovered);
+            let c2 = merge_discovered_android_apps(&mut cfg, discovered_android);
+            c1 || c2
         };
         if changed {
             self.persist_current_config()?;
             self.invalidate_git_cache();
             self.icon_cache.write().unwrap().clear();
+            self.android_icon_cache.write().unwrap().clear();
         }
         Ok(changed)
     }
@@ -428,9 +447,13 @@ pub async fn restore_hidden_apps(app: AppHandle) -> Result<DashboardSnapshot, St
         for item in &mut cfg.apps {
             item.hidden = false;
         }
+        for item in &mut cfg.android_apps {
+            item.hidden = false;
+        }
     }
     let state = app.state::<AppState>();
     state.persist_current_config()?;
+    let _ = crate::android_commands::emit_android_snapshot(&app, None).await;
     refresh_and_emit_dashboard(&app)
         .await
         .ok_or_else(|| "刷新面板失败".to_string())
@@ -1214,6 +1237,18 @@ pub async fn update_settings(
                 }
             }
         }
+        for item in &mut cfg.android_apps {
+            if item.source_kind == crate::models::AndroidSourceKind::DiscoveredGradle {
+                let folder = item
+                    .repo_dir
+                    .as_deref()
+                    .and_then(|r| Path::new(r).file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&item.name);
+                item.archived_apk_path =
+                    compute_default_archive_apk_path(&deploy_root, folder, item.build_variant);
+            }
+        }
         state.invalidate_git_cache();
     }
 
@@ -1308,6 +1343,12 @@ pub async fn inspect_git_changes(
             .iter()
             .find(|a| a.id == app_id)
             .and_then(|a| a.repo_dir.clone())
+            .or_else(|| {
+                cfg.android_apps
+                    .iter()
+                    .find(|a| a.id == app_id)
+                    .and_then(|a| a.repo_dir.clone())
+            })
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| "该应用未配置源码仓库目录".to_string())?
     };
@@ -1325,15 +1366,28 @@ pub async fn commit_git_changes(
     files: Option<Vec<String>>,
     push: bool,
 ) -> Result<GitCommitResult, String> {
-    let repo_dir = {
+    let (repo_dir, is_android) = {
         let state = app.state::<AppState>();
         let cfg = state.config.read().unwrap();
-        cfg.apps
+        if let Some(dir) = cfg
+            .apps
             .iter()
             .find(|a| a.id == app_id)
             .and_then(|a| a.repo_dir.clone())
             .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| "该应用未配置源码仓库目录".to_string())?
+        {
+            (dir, false)
+        } else if let Some(dir) = cfg
+            .android_apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .and_then(|a| a.repo_dir.clone())
+            .filter(|s| !s.trim().is_empty())
+        {
+            (dir, true)
+        } else {
+            return Err("该应用未配置源码仓库目录".to_string());
+        }
     };
 
     let (commit_short, pushed, push_error) = tokio::task::spawn_blocking(move || {
@@ -1345,6 +1399,11 @@ pub async fn commit_git_changes(
     {
         let state = app.state::<AppState>();
         state.invalidate_app_caches(&app_id);
+        state.invalidate_git_cache();
+    }
+
+    if is_android {
+        let _ = crate::android_commands::emit_android_snapshot(&app, None).await;
     }
 
     let snapshot = refresh_and_emit_dashboard(&app)

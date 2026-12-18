@@ -135,6 +135,43 @@ fn default_group_color() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AndroidSettings {
+    #[serde(default = "default_true")]
+    pub auto_launch_after_install: bool,
+    #[serde(default)]
+    pub jdk_home: String,
+    #[serde(default)]
+    pub sdk_root: String,
+    #[serde(default)]
+    pub gradle_user_home: String,
+    #[serde(default)]
+    pub android_user_home: String,
+    #[serde(default)]
+    pub selected_device_serial: Option<String>,
+    #[serde(default)]
+    pub recent_wifi_endpoints: Vec<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for AndroidSettings {
+    fn default() -> Self {
+        Self {
+            auto_launch_after_install: true,
+            jdk_home: String::new(),
+            sdk_root: String::new(),
+            gradle_user_home: String::new(),
+            android_user_home: String::new(),
+            selected_device_serial: None,
+            recent_wifi_endpoints: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub workspace_root: String,
     pub deploy_root: String,
@@ -148,6 +185,8 @@ pub struct AppSettings {
     pub autostart_enabled: bool,
     #[serde(default = "default_view_mode")]
     pub view_mode: String,
+    #[serde(default)]
+    pub android: AndroidSettings,
 }
 
 fn default_hotkey() -> String {
@@ -168,6 +207,7 @@ impl Default for AppSettings {
             global_hotkey: default_hotkey(),
             autostart_enabled: false,
             view_mode: default_view_mode(),
+            android: AndroidSettings::default(),
         }
     }
 }
@@ -182,6 +222,8 @@ pub struct AppConfig {
     pub apps: Vec<ManagedApp>,
     #[serde(default)]
     pub groups: Vec<AppGroup>,
+    #[serde(default)]
+    pub android_apps: Vec<AndroidApp>,
 }
 
 impl Default for AppConfig {
@@ -191,6 +233,7 @@ impl Default for AppConfig {
             settings: AppSettings::default(),
             apps: Vec::new(),
             groups: Vec::new(),
+            android_apps: Vec::new(),
         }
     }
 }
@@ -270,6 +313,7 @@ pub enum BuildStage {
     Stopping,
     Building,
     Deploying,
+    Installing,
     Restarting,
     Succeeded,
     Failed,
@@ -311,6 +355,8 @@ pub struct DashboardSnapshot {
     pub active_builds: Vec<BuildTaskSummary>,
     pub self_data_dir: String,
     pub heng_doc_root: String,
+    pub android_app_count: usize,
+    pub android_toolchain: AndroidToolchainStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,4 +476,209 @@ pub struct GitCommitResult {
     pub pushed: bool,
     pub push_error: Option<String>,
     pub snapshot: DashboardSnapshot,
+}
+
+// ===== Android Management Models =====
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AndroidSourceKind {
+    #[default]
+    DiscoveredGradle,
+    ManualProject,
+    ManualApk,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AndroidBuildVariant {
+    #[default]
+    Debug,
+    Release,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AndroidSyncState {
+    Synced,
+    DeviceOutdated,
+    NotInstalled,
+    BuildBehind,
+    NotBuilt,
+    #[default]
+    NoDevice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidApp {
+    pub id: String,
+    pub name: String,
+    pub source_kind: AndroidSourceKind,
+    pub package_name: String,
+    #[serde(default)]
+    pub launch_activity: Option<String>,
+    #[serde(default)]
+    pub repo_dir: Option<String>,
+    #[serde(default)]
+    pub project_dir: Option<String>,
+    #[serde(default = "default_android_module")]
+    pub module_dir: String,
+    #[serde(default)]
+    pub build_variant: AndroidBuildVariant,
+    #[serde(default)]
+    pub custom_gradle_task: Option<String>,
+    #[serde(default)]
+    pub custom_apk_path: Option<String>,
+    #[serde(default)]
+    pub archived_apk_path: Option<String>,
+    #[serde(default)]
+    pub archived_commit: Option<String>,
+    #[serde(default)]
+    pub source_icon_path: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub order: i32,
+}
+
+fn default_android_module() -> String {
+    "app".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidToolchainStatus {
+    pub adb_path: Option<String>,
+    pub adb_ok: bool,
+    pub aapt2_path: Option<String>,
+    pub java_home: Option<String>,
+    pub java_ok: bool,
+    pub sdk_root: Option<String>,
+    pub sdk_ok: bool,
+    pub gradle_user_home: Option<String>,
+    pub android_user_home: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdbDevice {
+    pub serial: String,
+    pub state: String,
+    pub model: Option<String>,
+    pub product: Option<String>,
+    pub transport: String,
+    pub android_version: Option<String>,
+    pub battery_level: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidDeviceAppState {
+    pub installed: bool,
+    pub version_name: Option<String>,
+    pub version_code: Option<i64>,
+    pub running: bool,
+    pub last_update_time: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidGitBuildInfo {
+    pub has_repo: bool,
+    pub branch: Option<String>,
+    pub commit_short: Option<String>,
+    pub commit_message: Option<String>,
+    pub dirty_count: usize,
+    pub remote_url: Option<String>,
+    pub version_name: Option<String>,
+    pub version_code: Option<i64>,
+    pub has_release_signing: bool,
+    pub built_apk_path: Option<String>,
+    pub built_apk_exists: bool,
+    pub built_apk_mtime: Option<i64>,
+    pub built_apk_size: Option<u64>,
+    pub archived_apk_exists: bool,
+    pub archived_apk_mtime: Option<i64>,
+    pub effective_apk_path: Option<String>,
+    pub effective_apk_size: Option<u64>,
+    pub sync_state: AndroidSyncState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidAppView {
+    pub app: AndroidApp,
+    pub icon_data_url: Option<String>,
+    pub git_build: AndroidGitBuildInfo,
+    pub device_state: Option<AndroidDeviceAppState>,
+    pub is_building: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidDashboardSnapshot {
+    pub devices: Vec<AdbDevice>,
+    pub selected_serial: Option<String>,
+    pub toolchain: AndroidToolchainStatus,
+    pub apps: Vec<AndroidAppView>,
+    pub recent_wifi_endpoints: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidApkMetadata {
+    pub apk_path: String,
+    pub package_name: String,
+    pub app_name: Option<String>,
+    pub version_name: Option<String>,
+    pub version_code: Option<i64>,
+    pub launch_activity: Option<String>,
+    pub icon_entry: Option<String>,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddAndroidProjectInput {
+    pub project_dir: String,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddAndroidApkInput {
+    pub apk_path: String,
+    pub name: Option<String>,
+    pub package_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAndroidAppInput {
+    pub id: String,
+    pub name: String,
+    pub package_name: String,
+    pub launch_activity: Option<String>,
+    pub build_variant: AndroidBuildVariant,
+    pub custom_gradle_task: Option<String>,
+    pub custom_apk_path: Option<String>,
+    pub archived_apk_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidInstallResult {
+    pub status: String,
+    pub launched: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidLogcatSnapshot {
+    pub package_name: String,
+    pub device_serial: String,
+    pub captured_at: i64,
+    pub lines: Vec<String>,
 }

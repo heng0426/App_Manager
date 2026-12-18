@@ -1,4 +1,4 @@
-import type { BuildStage, BuildSyncState, RunState } from '@/types';
+import type { AndroidSyncState, BuildStage, BuildSyncState, RunState } from '@/types';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -106,9 +106,11 @@ export function buildStageLabel(stage: BuildStage): string {
     case 'building':
       return '编译中';
     case 'deploying':
-      return '部署产物';
+      return '归档/部署中';
+    case 'installing':
+      return '真机安装中';
     case 'restarting':
-      return '重启应用中';
+      return '启动应用中';
     case 'succeeded':
       return '已完成';
     case 'failed':
@@ -124,8 +126,56 @@ export function isBuildActive(stage: BuildStage): boolean {
     stage === 'stopping' ||
     stage === 'building' ||
     stage === 'deploying' ||
+    stage === 'installing' ||
     stage === 'restarting'
   );
+}
+
+export function androidSyncMeta(state: AndroidSyncState): {
+  label: string;
+  toneClass: string;
+  needsAction: boolean;
+} {
+  switch (state) {
+    case 'synced':
+      return {
+        label: '已同步',
+        toneClass:
+          'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+        needsAction: false,
+      };
+    case 'deviceOutdated':
+      return {
+        label: '手机待更新',
+        toneClass: 'border-indigo-500/30 bg-indigo-500/14 text-indigo-700 dark:text-indigo-300',
+        needsAction: true,
+      };
+    case 'notInstalled':
+      return {
+        label: '手机未装',
+        toneClass: 'border-sky-500/30 bg-sky-500/14 text-sky-700 dark:text-sky-300',
+        needsAction: true,
+      };
+    case 'buildBehind':
+      return {
+        label: '待重编',
+        toneClass: 'border-amber-500/30 bg-amber-500/14 text-amber-700 dark:text-amber-300',
+        needsAction: true,
+      };
+    case 'notBuilt':
+      return {
+        label: '未构建',
+        toneClass: 'border-rose-500/30 bg-rose-500/14 text-rose-700 dark:text-rose-300',
+        needsAction: true,
+      };
+    default:
+      return {
+        label: '未连真机',
+        toneClass:
+          'border-black/[0.08] bg-black/[0.04] text-neutral-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-neutral-400',
+        needsAction: false,
+      };
+  }
 }
 
 export function splitArgsInput(raw: string): string[] {

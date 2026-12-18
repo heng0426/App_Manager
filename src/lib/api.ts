@@ -2,6 +2,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
+  AddAndroidApkInput,
+  AddAndroidProjectInput,
+  AndroidApkMetadata,
+  AndroidDashboardSnapshot,
+  AndroidInstallResult,
+  AndroidLogcatSnapshot,
   AppGroup,
   AppSettings,
   BackupExportResult,
@@ -16,11 +22,13 @@ import type {
   ManualAppInput,
   QuickImportCandidate,
   RestoreResult,
+  UpdateAndroidAppInput,
   UpdateAppInput,
 } from '@/types';
 
 export const EVENT_DASHBOARD_UPDATED = 'dashboard-updated';
 export const EVENT_BUILD_LOG = 'build-log-event';
+export const EVENT_ANDROID_UPDATED = 'android-updated';
 
 export const api = {
   getDashboard: (refreshGit = false) =>
@@ -89,11 +97,79 @@ export const api = {
     invoke<void>('open_path_in_explorer', { path }),
   openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
 
+  // Android management
+  getAndroidDashboard: (deviceSerial?: string | null, rescan = false) =>
+    invoke<AndroidDashboardSnapshot>('get_android_dashboard', {
+      deviceSerial: deviceSerial ?? null,
+      rescan,
+    }),
+  selectAndroidDevice: (serial: string | null) =>
+    invoke<AndroidDashboardSnapshot>('select_android_device', { serial }),
+  adbConnectWifi: (endpoint: string) =>
+    invoke<AndroidDashboardSnapshot>('adb_connect_wifi', { endpoint }),
+  adbPairWifi: (endpoint: string, pairingCode: string) =>
+    invoke<string>('adb_pair_wifi', { endpoint, pairingCode }),
+  adbDisconnectWifi: (endpoint: string) =>
+    invoke<AndroidDashboardSnapshot>('adb_disconnect_wifi', { endpoint }),
+  adbEnableUsbWifi: (usbSerial: string) =>
+    invoke<AndroidDashboardSnapshot>('adb_enable_usb_wifi', { usbSerial }),
+  inspectAndroidApk: (apkPath: string) =>
+    invoke<AndroidApkMetadata>('inspect_android_apk', { apkPath }),
+  addAndroidProject: (input: AddAndroidProjectInput) =>
+    invoke<AndroidDashboardSnapshot>('add_android_project', { input }),
+  addAndroidApk: (input: AddAndroidApkInput) =>
+    invoke<AndroidDashboardSnapshot>('add_android_apk', { input }),
+  updateAndroidApp: (input: UpdateAndroidAppInput) =>
+    invoke<AndroidDashboardSnapshot>('update_android_app', { input }),
+  removeAndroidApp: (appId: string) =>
+    invoke<AndroidDashboardSnapshot>('remove_android_app', { appId }),
+  reorderAndroidApps: (appIds: string[]) =>
+    invoke<AndroidDashboardSnapshot>('reorder_android_apps', { appIds }),
+  startAndroidBuild: (appId: string, installAfter: boolean, deviceSerial?: string | null) =>
+    invoke<BuildTaskSummary>('start_android_build', {
+      appId,
+      installAfter,
+      deviceSerial: deviceSerial ?? null,
+    }),
+  installAndroidApp: (appId: string, deviceSerial: string, forceReinstall = false) =>
+    invoke<AndroidInstallResult>('install_android_app', {
+      appId,
+      deviceSerial,
+      forceReinstall,
+    }),
+  installAdhocApk: (apkPath: string, deviceSerial: string, forceReinstall = false) =>
+    invoke<AndroidInstallResult>('install_adhoc_apk', {
+      apkPath,
+      deviceSerial,
+      forceReinstall,
+    }),
+  launchAndroidApp: (appId: string, deviceSerial: string) =>
+    invoke<void>('launch_android_app_cmd', { appId, deviceSerial }),
+  forceStopAndroidApp: (appId: string, deviceSerial: string) =>
+    invoke<void>('force_stop_android_app_cmd', { appId, deviceSerial }),
+  uninstallAndroidApp: (appId: string, deviceSerial: string) =>
+    invoke<void>('uninstall_android_app_cmd', { appId, deviceSerial }),
+  clearAndroidAppData: (appId: string, deviceSerial: string) =>
+    invoke<void>('clear_android_app_data_cmd', { appId, deviceSerial }),
+  captureAndroidCrashLog: (appId: string, deviceSerial: string) =>
+    invoke<AndroidLogcatSnapshot>('capture_android_crash_log_cmd', { appId, deviceSerial }),
+
   onDashboardUpdated: (cb: (snap: DashboardSnapshot) => void): Promise<UnlistenFn> =>
     listen<DashboardSnapshot>(EVENT_DASHBOARD_UPDATED, (e) => cb(e.payload)),
   onBuildLog: (cb: (ev: BuildLogEvent) => void): Promise<UnlistenFn> =>
     listen<BuildLogEvent>(EVENT_BUILD_LOG, (e) => cb(e.payload)),
+  onAndroidUpdated: (cb: (snap: AndroidDashboardSnapshot) => void): Promise<UnlistenFn> =>
+    listen<AndroidDashboardSnapshot>(EVENT_ANDROID_UPDATED, (e) => cb(e.payload)),
 };
+
+export async function pickApkFile(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'Android 安装包', extensions: ['apk'] }],
+  });
+  return typeof selected === 'string' ? selected : null;
+}
 
 export async function pickExeFile(): Promise<string | null> {
   const selected = await open({

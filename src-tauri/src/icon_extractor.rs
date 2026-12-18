@@ -41,6 +41,122 @@ fn to_data_url(png_bytes: &[u8]) -> String {
     format!("data:image/png;base64,{encoded}")
 }
 
+fn image_bytes_to_data_url(bytes: &[u8]) -> Option<String> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Some(format!("data:image/png;base64,{encoded}"));
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Some(format!("data:image/webp;base64,{encoded}"));
+    }
+    if bytes.starts_with(b"\xFF\xD8\xFF") {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Some(format!("data:image/jpeg;base64,{encoded}"));
+    }
+    None
+}
+
+/// Resolves an icon data URL for an Android app from its source icon file (PNG/WebP/JPEG)
+/// or by extracting an embedded launcher icon directly from an APK archive.
+pub fn resolve_android_icon_data_url(
+    data_dir: &Path,
+    source_icon_path: Option<&str>,
+    apk_path: Option<&str>,
+) -> Option<String> {
+    if let Some(src_str) = source_icon_path.filter(|s| !s.trim().is_empty()) {
+        let src = Path::new(src_str);
+        if src.is_file() {
+            if let Ok(bytes) = fs::read(src) {
+                if let Some(url) = image_bytes_to_data_url(&bytes) {
+                    return Some(url);
+                }
+            }
+        }
+    }
+
+    if let Some(apk_str) = apk_path.filter(|s| !s.trim().is_empty()) {
+        let apk = Path::new(apk_str);
+        if apk.is_file() {
+            if let Some(url) = get_or_extract_apk_icon(data_dir, apk) {
+                return Some(url);
+            }
+        }
+    }
+
+    None
+}
+
+fn get_or_extract_apk_icon(data_dir: &Path, apk_path: &Path) -> Option<String> {
+    use std::io::Read;
+
+    let cache_dir = icons_cache_dir(data_dir);
+    let key = cache_key_for_path(apk_path);
+    for ext in ["png", "webp"] {
+        let cached = cache_dir.join(format!("apk_{key}.{ext}"));
+        if let Ok(bytes) = fs::read(&cached) {
+            if let Some(url) = image_bytes_to_data_url(&bytes) {
+                return Some(url);
+            }
+        }
+    }
+
+    let file = fs::File::open(apk_path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+
+    // Pick highest-priority launcher raster icon inside the APK.
+    let mut best: Option<(i32, String)> = None;
+    for idx in 0..archive.len() {
+        let entry = archive.by_index(idx).ok()?;
+        let name = entry.name().to_string();
+        let lower = name.to_ascii_lowercase();
+        if !(lower.ends_with(".png") || lower.ends_with(".webp")) {
+            continue;
+        }
+        if !lower.contains("ic_launcher") && !lower.contains("app_icon") {
+            continue;
+        }
+        let mut score = 0i32;
+        if lower.contains("xxxhdpi") {
+            score += 60;
+        } else if lower.contains("xxhdpi") {
+            score += 50;
+        } else if lower.contains("xhdpi") {
+            score += 40;
+        } else if lower.contains("hdpi") {
+            score += 30;
+        } else if lower.contains("mdpi") {
+            score += 20;
+        }
+        if lower.contains("mipmap") {
+            score += 20;
+        } else if lower.contains("foreground") {
+            score += 10;
+        }
+        if lower.contains("round") {
+            score -= 2;
+        }
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, name));
+        }
+    }
+
+    let (_, icon_name) = best?;
+    let mut entry = archive.by_name(&icon_name).ok()?;
+    let mut buf = Vec::new();
+    entry.read_to_end(&mut buf).ok()?;
+    let url = image_bytes_to_data_url(&buf)?;
+    let ext = if url.starts_with("data:image/webp") {
+        "webp"
+    } else {
+        "png"
+    };
+    if fs::create_dir_all(&cache_dir).is_ok() {
+        let _ = fs::write(cache_dir.join(format!("apk_{key}.{ext}")), &buf);
+    }
+    Some(url)
+}
+
 fn cache_key_for_path(file_path: &Path) -> String {
     let mut hasher = DefaultHasher::new();
     normalize_path_key(&file_path.to_string_lossy()).hash(&mut hasher);

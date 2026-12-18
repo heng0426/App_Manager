@@ -6,6 +6,7 @@ import {
   Play,
   Plus,
   Settings,
+  Smartphone,
   Square,
 } from 'lucide-react';
 import type { AppGroup, ManagedAppView, NavSection } from '@/types';
@@ -14,6 +15,7 @@ interface SidebarProps {
   nav: NavSection;
   onNavigate: (next: NavSection) => void;
   apps: ManagedAppView[];
+  androidAppCount: number;
   groups: AppGroup[];
   onCreateGroup: () => void;
   onLaunchGroup: (groupId: string) => void;
@@ -24,6 +26,7 @@ export function Sidebar({
   nav,
   onNavigate,
   apps,
+  androidAppCount,
   groups,
   onCreateGroup,
   onLaunchGroup,
@@ -76,6 +79,18 @@ export function Sidebar({
             }`}
           >
             {runningCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={navItemClass(isNavActive({ kind: 'android' }))}
+          onClick={() => onNavigate({ kind: 'android' })}
+        >
+          <Smartphone className="h-4 w-4 shrink-0" />
+          <span className="flex-1 text-left">Android 应用</span>
+          <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] tabular-nums dark:bg-white/[0.1]">
+            {androidAppCount}
           </span>
         </button>
       </nav>

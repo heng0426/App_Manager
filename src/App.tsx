@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Skull } from 'lucide-react';
+import { AndroidView } from '@/components/android/AndroidView';
 import { AppContextMenu, type ContextMenuState } from '@/components/AppContextMenu';
 import { AppDetailDrawer } from '@/components/AppDetailDrawer';
 import { AppGrid } from '@/components/AppGrid';
@@ -31,6 +32,7 @@ import type {
   BackupInspectResult,
   DashboardSnapshot,
   GitCommitResult,
+  GitCommitTarget,
   ManagedAppView,
   ManualAppInput,
   NavSection,
@@ -59,7 +61,7 @@ export default function App() {
     editing: null,
   });
   const [restoreInspect, setRestoreInspect] = useState<BackupInspectResult | null>(null);
-  const [gitCommitTarget, setGitCommitTarget] = useState<ManagedAppView | null>(null);
+  const [gitCommitTarget, setGitCommitTarget] = useState<GitCommitTarget | null>(null);
   const [forceKillPrompt, setForceKillPrompt] = useState<ManagedAppView | null>(null);
   const [removePrompt, setRemovePrompt] = useState<ManagedAppView | null>(null);
   const lastForceKillRef = useRef<ManagedAppView | null>(null);
@@ -549,6 +551,7 @@ export default function App() {
           nav={nav}
           onNavigate={setNav}
           apps={apps}
+          androidAppCount={snapshot?.androidAppCount ?? 0}
           groups={groups}
           onCreateGroup={() => setGroupDialog({ open: true, editing: null })}
           onLaunchGroup={(id) => void handleLaunchGroup(id)}
@@ -556,7 +559,19 @@ export default function App() {
         />
 
         <main className="relative min-w-0 flex-1 overflow-hidden">
-          {nav.kind === 'backup' && snapshot ? (
+          {nav.kind === 'android' ? (
+            <AndroidView
+              onNotify={notify}
+              onBuildStarted={(taskId) => {
+                setSelectedBuildTaskId(taskId);
+                setBuildDrawerOpen(true);
+              }}
+              onOpenBuildLog={() => setBuildDrawerOpen(true)}
+              onOpenGitCommit={setGitCommitTarget}
+              onOpenPath={handleOpenPath}
+              onOpenUrl={handleOpenUrl}
+            />
+          ) : nav.kind === 'backup' && snapshot ? (
             <BackupView
               hengDocRoot={snapshot.hengDocRoot}
               isDark={isDark}
@@ -568,6 +583,7 @@ export default function App() {
             <SettingsView
               appVersion={snapshot.appVersion || '1.0.0'}
               settings={snapshot.settings}
+              androidToolchain={snapshot.androidToolchain}
               hotkeyConflict={snapshot.hotkeyConflict}
               selfDataDir={snapshot.selfDataDir}
               isDark={isDark}
@@ -575,7 +591,10 @@ export default function App() {
               onRescan={async () => {
                 const snap = await api.rescanWorkspace();
                 applySnapshot(snap);
-                notify('success', `扫描完成，共发现 ${snap.apps.length} 个应用`);
+                notify(
+                  'success',
+                  `扫描完成：桌面 ${snap.apps.length} 项 · Android ${snap.androidAppCount} 项`,
+                );
               }}
               onRestoreHidden={async () => {
                 const snap = await api.restoreHiddenApps();
@@ -605,7 +624,9 @@ export default function App() {
               onDeployNow={(id) => void handleDeployNow(id)}
               onDeployAllBuilt={() => void handleDeployAllBuilt()}
               onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-              onOpenGitCommit={setGitCommitTarget}
+              onOpenGitCommit={(item) =>
+                setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
+              }
               onOpenBuildLog={() => setBuildDrawerOpen(true)}
               onEditGroup={(g) => setGroupDialog({ open: true, editing: g })}
               onLaunchGroup={(id) => void handleLaunchGroup(id)}
@@ -625,7 +646,9 @@ export default function App() {
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-        onOpenGitCommit={setGitCommitTarget}
+        onOpenGitCommit={(item) =>
+          setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
+        }
         onOpenPath={handleOpenPath}
         onOpenUrl={handleOpenUrl}
         onInspect={setSelectedAppId}
@@ -642,7 +665,9 @@ export default function App() {
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-        onOpenGitCommit={setGitCommitTarget}
+        onOpenGitCommit={(item) =>
+          setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
+        }
         onToggleAutostart={(id, enabled) => void handleToggleAutostart(id, enabled)}
         onSaveApp={handleSaveApp}
         onRemoveApp={setRemovePrompt}
