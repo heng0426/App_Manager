@@ -250,10 +250,57 @@ pub fn current_head_commit(repo_dir: &Path) -> Option<String> {
     run_git(repo_dir, &["rev-parse", "HEAD"])
 }
 
-pub fn resolve_clean_head_for_mark(repo_dir: &Path) -> Result<String, String> {
-    let status = inspect_git_repo_status(repo_dir)?;
-    if !status.files.is_empty() {
-        return Err("工作区存在未提交改动，请先提交后再标记为最新".to_string());
+pub fn repo_relative_scope(repo_dir: &Path, scope_dir: Option<&Path>) -> Option<String> {
+    let scope = scope_dir?;
+    if let Ok(rel) = scope.strip_prefix(repo_dir) {
+        let s = rel.to_string_lossy().replace('\\', "/");
+        let trimmed = s.trim_matches('/');
+        return if trimmed.is_empty() || trimmed == "." {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
+    }
+    let repo_norm = repo_dir
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase();
+    let scope_raw = scope
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_string();
+    let scope_lower = scope_raw.to_lowercase();
+    let prefix = format!("{repo_norm}/");
+    if scope_lower.starts_with(&prefix) && scope_raw.len() > prefix.len() {
+        let tail = scope_raw[prefix.len()..].trim_matches('/');
+        if !tail.is_empty() && tail != "." {
+            return Some(tail.to_string());
+        }
+    }
+    None
+}
+
+pub fn count_dirty_files(repo_dir: &Path, scope_dir: Option<&Path>) -> usize {
+    let rel = repo_relative_scope(repo_dir, scope_dir);
+    let out = match rel.as_deref() {
+        Some(sub) => run_git(repo_dir, &["status", "--porcelain", "--", sub]),
+        None => run_git(repo_dir, &["status", "--porcelain"]),
+    };
+    out.map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
+}
+
+pub fn resolve_clean_head_for_mark(
+    repo_dir: &Path,
+    scope_dir: Option<&Path>,
+) -> Result<String, String> {
+    if !repo_dir.is_dir() {
+        return Err("源码仓库目录不存在".to_string());
+    }
+    if count_dirty_files(repo_dir, scope_dir) > 0 {
+        return Err("当前端目录存在未提交改动，请先提交后再标记为最新".to_string());
     }
     current_head_commit(repo_dir)
         .filter(|s| !s.is_empty())
@@ -453,9 +500,7 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
         (None, None, None)
     };
 
-    let dirty_count = run_git(repo_path, &["status", "--porcelain"])
-        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
-        .unwrap_or(0);
+    let dirty_count = count_dirty_files(repo_path, Some(project_path));
 
     let remote_url = run_git(repo_path, &["remote", "get-url", "origin"])
         .and_then(|u| normalize_remote_web_url(&u));
@@ -746,15 +791,22 @@ mod tests {
         assert!(run_git_raw(root, &["init"]).is_ok());
         assert!(run_git_raw(root, &["config", "user.email", "test@example.com"]).is_ok());
         assert!(run_git_raw(root, &["config", "user.name", "Tester"]).is_ok());
-        fs::write(root.join("hello.txt"), "v1").unwrap();
+        fs::create_dir_all(root.join("windows")).unwrap();
+        fs::create_dir_all(root.join("android")).unwrap();
+        fs::write(root.join("windows").join("app.ts"), "v1").unwrap();
+        fs::write(root.join("android").join("Main.kt"), "v1").unwrap();
         assert!(run_git_raw(root, &["add", "-A"]).is_ok());
         assert!(run_git_raw(root, &["commit", "-m", "init"]).is_ok());
 
-        let clean_head = resolve_clean_head_for_mark(root).unwrap();
+        let clean_head = resolve_clean_head_for_mark(root, None).unwrap();
         assert!(!clean_head.is_empty());
 
-        fs::write(root.join("hello.txt"), "v2").unwrap();
-        let err = resolve_clean_head_for_mark(root).unwrap_err();
+        // Dirtying android/ only should NOT block windows/ or mark windows/ dirty.
+        fs::write(root.join("android").join("Main.kt"), "v2").unwrap();
+        assert_eq!(count_dirty_files(root, Some(&root.join("windows"))), 0);
+        assert_eq!(count_dirty_files(root, Some(&root.join("android"))), 1);
+        assert!(resolve_clean_head_for_mark(root, Some(&root.join("windows"))).is_ok());
+        let err = resolve_clean_head_for_mark(root, Some(&root.join("android"))).unwrap_err();
         assert!(err.contains("未提交改动"));
     }
 }

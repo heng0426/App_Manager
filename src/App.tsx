@@ -25,6 +25,7 @@ import {
 import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast';
 import { api } from '@/lib/api';
 import { isBuildActive } from '@/lib/format';
+import { buildPairedMaps } from '@/lib/pairing';
 import { applyThemeDom, getCachedTheme, type ThemeMode } from '@/lib/theme';
 import type {
   AndroidDashboardSnapshot,
@@ -52,6 +53,7 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [androidFocusAppId, setAndroidFocusAppId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
@@ -173,9 +175,22 @@ export default function App() {
   }, [applySnapshot, loadDashboard]);
 
   const apps = snapshot?.apps ?? [];
+  const androidApps = androidSnapshot?.apps ?? [];
   const groups = snapshot?.groups ?? [];
   const builds = snapshot?.activeBuilds ?? [];
   const activeBuildCount = builds.filter((b) => isBuildActive(b.stage)).length;
+
+  const { androidByWinId, winByAndroidId } = useMemo(
+    () => buildPairedMaps(apps, androidApps),
+    [apps, androidApps],
+  );
+  const selectedAndroidSerial = androidSnapshot?.selectedSerial ?? null;
+  const hasOnlineAndroidDevice = useMemo(() => {
+    if (!androidSnapshot || !selectedAndroidSerial) return false;
+    return androidSnapshot.devices.some(
+      (d) => d.serial === selectedAndroidSerial && d.state === 'device',
+    );
+  }, [androidSnapshot, selectedAndroidSerial]);
 
   const activeGroup = useMemo(() => {
     if (nav.kind !== 'group') return null;
@@ -358,6 +373,88 @@ export default function App() {
       }
     },
     [notify],
+  );
+
+  const handleJumpToAndroid = useCallback((androidAppId: string) => {
+    setSelectedAppId(null);
+    setContextMenu(null);
+    setNav({ kind: 'android' });
+    setAndroidFocusAppId(androidAppId);
+  }, []);
+
+  const handleJumpToWindows = useCallback((winAppId: string) => {
+    setContextMenu(null);
+    setNav({ kind: 'all' });
+    setSelectedAppId(winAppId);
+  }, []);
+
+  const handlePairedLaunch = useCallback(
+    async (winAppId: string, androidAppId: string) => {
+      setBusyAppId(winAppId);
+      try {
+        await api.launchPairedApps(winAppId, androidAppId, selectedAndroidSerial);
+        const appName = apps.find((a) => a.app.id === winAppId)?.app.name ?? '应用';
+        notify('success', `已联启 ${appName}（Windows + Android）`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [apps, notify, selectedAndroidSerial],
+  );
+
+  const handlePairedClose = useCallback(
+    async (winAppId: string, androidAppId: string) => {
+      setBusyAppId(winAppId);
+      try {
+        const res = await api.closePairedApps(winAppId, androidAppId, selectedAndroidSerial);
+        const item = apps.find((a) => a.app.id === winAppId) ?? null;
+        const appName = item?.app.name ?? '应用';
+        if (res === 'windows_still_running' && item) {
+          notify('info', `${appName} Android 端已强停，Windows 端尚未退出`);
+          setForceKillPrompt(item);
+        } else if (res === 'windows_only') {
+          notify('info', `已关闭 ${appName} Windows 端（未检测到在线真机）`);
+        } else {
+          notify('success', `已双端关闭 ${appName}`);
+        }
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [apps, notify, selectedAndroidSerial],
+  );
+
+  const handlePairedBuild = useCallback(
+    async (winAppId: string, androidAppId: string) => {
+      try {
+        const res = await api.startPairedBuild(
+          winAppId,
+          androidAppId,
+          hasOnlineAndroidDevice,
+          selectedAndroidSerial,
+        );
+        if (res.tasks.length > 0) {
+          setSelectedBuildTaskId(res.tasks[0].taskId);
+          setBuildDrawerOpen(true);
+        }
+        const appName = apps.find((a) => a.app.id === winAppId)?.app.name ?? '应用';
+        if (res.warnings.length > 0) {
+          notify('info', `${appName} 已启动部分构建（${res.warnings.join('；')}）`);
+        } else {
+          notify(
+            'info',
+            `已启动 ${appName} 双端构建（Windows 部署 + Android ${hasOnlineAndroidDevice ? '编译装机' : '编译归档'}）`,
+          );
+        }
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    [apps, hasOnlineAndroidDevice, notify, selectedAndroidSerial],
   );
 
   const handleGitCommitted = useCallback(
@@ -575,7 +672,13 @@ export default function App() {
         hotkeyConflict={snapshot?.hotkeyConflict}
         activeBuildCount={activeBuildCount}
         refreshing={refreshing}
-        onRefresh={() => void loadDashboard(true)}
+        onRefresh={() => {
+          void loadDashboard(true);
+          void api
+            .getAndroidDashboard(selectedAndroidSerial, false)
+            .then(setAndroidSnapshot)
+            .catch(() => {});
+        }}
         onToggleBuildLogs={() => setBuildDrawerOpen((v) => !v)}
       />
 
@@ -595,12 +698,19 @@ export default function App() {
           {nav.kind === 'android' ? (
             <AndroidView
               snapshot={androidSnapshot}
+              winByAndroidId={winByAndroidId}
+              initialSelectedAppId={androidFocusAppId}
+              onInitialSelectedConsumed={() => setAndroidFocusAppId(null)}
               onSnapshotChange={setAndroidSnapshot}
               onNotify={notify}
               onBuildStarted={(taskId) => {
                 setSelectedBuildTaskId(taskId);
                 setBuildDrawerOpen(true);
               }}
+              onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
+              onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
+              onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
+              onJumpToWindows={handleJumpToWindows}
               onOpenBuildLog={() => setBuildDrawerOpen(true)}
               onOpenGitCommit={setGitCommitTarget}
               onOpenPath={handleOpenPath}
@@ -650,6 +760,8 @@ export default function App() {
             <AppGrid
               allApps={apps}
               filteredApps={filteredApps}
+              androidByWinId={androidByWinId}
+              hasOnlineAndroidDevice={hasOnlineAndroidDevice}
               activeGroup={activeGroup}
               sectionTitle={sectionTitle}
               canReorder={canReorder}
@@ -671,6 +783,7 @@ export default function App() {
                 setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
               }
               onOpenBuildLog={() => setBuildDrawerOpen(true)}
+              onJumpToAndroid={handleJumpToAndroid}
               onEditGroup={(g) => setGroupDialog({ open: true, editing: g })}
               onLaunchGroup={(id) => void handleLaunchGroup(id)}
               onCloseGroup={(id) => void handleCloseGroup(id)}
@@ -682,6 +795,8 @@ export default function App() {
       {/* Right-click context menu */}
       <AppContextMenu
         menu={contextMenu}
+        pairedAndroid={contextMenu ? (androidByWinId.get(contextMenu.item.app.id) ?? null) : null}
+        hasOnlineAndroidDevice={hasOnlineAndroidDevice}
         onClose={() => setContextMenu(null)}
         onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
         onHideWindow={(id) => void handleHideWindow(id)}
@@ -690,6 +805,10 @@ export default function App() {
         onDeployNow={(id) => void handleDeployNow(id)}
         onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
+        onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
+        onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
+        onJumpToAndroid={handleJumpToAndroid}
         onOpenGitCommit={(item) =>
           setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
         }
@@ -702,6 +821,8 @@ export default function App() {
       {/* Drawers */}
       <AppDetailDrawer
         item={selectedApp}
+        pairedAndroid={selectedApp ? (androidByWinId.get(selectedApp.app.id) ?? null) : null}
+        hasOnlineAndroidDevice={hasOnlineAndroidDevice}
         isDark={isDark}
         onClose={() => setSelectedAppId(null)}
         onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
@@ -710,6 +831,10 @@ export default function App() {
         onDeployNow={(id) => void handleDeployNow(id)}
         onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
+        onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
+        onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
+        onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
+        onJumpToAndroid={handleJumpToAndroid}
         onOpenGitCommit={(item) =>
           setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
         }

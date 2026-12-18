@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Bug,
   CheckCircle2,
   Download,
@@ -10,7 +11,9 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Hammer,
+  Monitor,
   Play,
+  Power,
   Save,
   ShieldAlert,
   ShieldCheck,
@@ -25,15 +28,23 @@ import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
 import { pickApkFile } from '@/lib/api';
-import { androidSyncMeta, formatBytes, formatTimestamp } from '@/lib/format';
+import {
+  androidSyncMeta,
+  buildSyncMeta,
+  formatBytes,
+  formatTimestamp,
+  runStateMeta,
+} from '@/lib/format';
 import type {
   AndroidAppView,
   AndroidBuildVariant,
+  ManagedAppView,
   UpdateAndroidAppInput,
 } from '@/types';
 
 interface AndroidDetailDrawerProps {
   item: AndroidAppView | null;
+  pairedWindows?: ManagedAppView | null;
   hasOnlineDevice: boolean;
   onClose: () => void;
   onBuildAndInstall: (appId: string) => void;
@@ -42,6 +53,10 @@ interface AndroidDetailDrawerProps {
   onInstallExisting: (appId: string) => void;
   onLaunch: (appId: string) => void;
   onForceStop: (appId: string) => void;
+  onPairedLaunch: (winAppId: string, androidAppId: string) => void;
+  onPairedClose: (winAppId: string, androidAppId: string) => void;
+  onPairedBuild: (winAppId: string, androidAppId: string) => void;
+  onJumpToWindows: (winAppId: string) => void;
   onCaptureCrashLog: (item: AndroidAppView) => void;
   onClearData: (item: AndroidAppView) => void;
   onUninstall: (item: AndroidAppView) => void;
@@ -54,6 +69,7 @@ interface AndroidDetailDrawerProps {
 
 export function AndroidDetailDrawer({
   item,
+  pairedWindows = null,
   hasOnlineDevice,
   onClose,
   onBuildAndInstall,
@@ -62,6 +78,10 @@ export function AndroidDetailDrawer({
   onInstallExisting,
   onLaunch,
   onForceStop,
+  onPairedLaunch,
+  onPairedClose,
+  onPairedBuild,
+  onJumpToWindows,
   onCaptureCrashLog,
   onClearData,
   onUninstall,
@@ -81,8 +101,13 @@ export function AndroidDetailDrawer({
   const [saving, setSaving] = useState(false);
 
   const lastItemRef = useRef<AndroidAppView | null>(null);
-  if (item) lastItemRef.current = item;
+  const lastPairedRef = useRef<ManagedAppView | null>(null);
+  if (item) {
+    lastItemRef.current = item;
+    lastPairedRef.current = pairedWindows;
+  }
   const displayItem = item ?? lastItemRef.current;
+  const displayPairedWindows = item ? pairedWindows : lastPairedRef.current;
 
   const appId = item?.app.id ?? null;
 
@@ -262,6 +287,97 @@ export function AndroidDetailDrawer({
               </>
             )}
           </div>
+
+          {/* Paired Windows Section */}
+          {displayPairedWindows && (() => {
+            const peer = displayPairedWindows;
+            const winState = runStateMeta(peer.runtime.state);
+            const winSync = buildSyncMeta(peer.gitBuild.syncState);
+            const winRunning = peer.runtime.state !== 'stopped';
+            const canPairedLaunch = hasOnlineDevice && installed;
+            const canPairedClose = hasOnlineDevice && (winRunning || Boolean(deviceState?.running));
+            const canPairedBuild = hasProject && peer.gitBuild.hasRepo;
+            return (
+              <section className="space-y-2.5 rounded-2xl border border-black/[0.07] bg-white/60 p-3.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-[#636C7A] dark:text-[#98A4B8]">
+                    <Monitor className="h-3.5 w-3.5 shrink-0 text-[#007AFF] dark:text-[#4EA8FF]" />
+                    <span className="truncate">关联 Windows 端</span>
+                    {peer.gitBuild.version && (
+                      <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium tabular-nums dark:bg-white/[0.08]">
+                        v{peer.gitBuild.version}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                        winSync && winSync.needsAction ? winSync.toneClass : winState.badgeClass
+                      }`}
+                    >
+                      {winSync && winSync.needsAction ? winSync.label : winState.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onJumpToWindows(peer.app.id)}
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#007AFF] transition hover:bg-black/[0.1] dark:bg-white/[0.08] dark:text-[#4EA8FF] dark:hover:bg-white/[0.14]"
+                    >
+                      切换
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <GlassButton
+                    size="sm"
+                    material={canPairedLaunch ? 'tinted' : undefined}
+                    disabled={!canPairedLaunch}
+                    onClick={() => onPairedLaunch(peer.app.id, app.id)}
+                    icon={<Play className="fill-current" />}
+                    iconPosition="start"
+                    data-tooltip={
+                      !hasOnlineDevice
+                        ? '需先连接在线 Android 真机'
+                        : !installed
+                          ? '真机尚未安装该应用'
+                          : '同时拉起 PC 端与手机端'
+                    }
+                    className={
+                      canPairedLaunch
+                        ? 'bg-emerald-600 px-3! text-white dark:bg-emerald-500'
+                        : 'px-3! opacity-50'
+                    }
+                  >
+                    双端启动
+                  </GlassButton>
+                  {canPairedClose && (
+                    <GlassButton
+                      size="sm"
+                      onClick={() => onPairedClose(peer.app.id, app.id)}
+                      icon={<Power />}
+                      iconPosition="start"
+                      className="px-3! text-rose-600 dark:text-rose-400"
+                    >
+                      双端关闭
+                    </GlassButton>
+                  )}
+                  {canPairedBuild && (
+                    <GlassButton
+                      size="sm"
+                      disabled={isBuilding || peer.isBuilding}
+                      onClick={() => onPairedBuild(peer.app.id, app.id)}
+                      icon={<Hammer />}
+                      iconPosition="start"
+                      className="px-3!"
+                    >
+                      {isBuilding || peer.isBuilding ? '构建中…' : '双端重编'}
+                    </GlassButton>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Device & APK telemetry card */}
           <div className="space-y-2 rounded-2xl border border-black/[0.07] bg-white/60 p-3.5 text-[12px] dark:border-white/[0.08] dark:bg-white/[0.04]">

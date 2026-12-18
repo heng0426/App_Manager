@@ -682,3 +682,10 @@ pub struct AndroidLogcatSnapshot {
     pub captured_at: i64,
     pub lines: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedBuildResult {
+    pub tasks: Vec<BuildTaskSummary>,
+    pub warnings: Vec<String>,
+}
