@@ -101,7 +101,7 @@ export function AppGrid({
     [orderedIds, byId],
   );
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-5 py-4">
+    <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto px-5 py-4">
       <OverviewStrip apps={allApps} onDeployAllBuilt={onDeployAllBuilt} />
 
       {/* Toolbar */}

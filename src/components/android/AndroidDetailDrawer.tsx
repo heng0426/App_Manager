@@ -160,7 +160,7 @@ export function AndroidDetailDrawer({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-5 py-4">
           {/* Quick Actions */}
           <div className="flex flex-wrap gap-2">
             {hasProject && (

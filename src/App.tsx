@@ -218,7 +218,7 @@ export default function App() {
       ? '运行中的应用'
       : nav.kind === 'group' && activeGroup
         ? activeGroup.name
-        : '全部应用';
+        : 'Windows 应用';
 
   const handleLaunchOrFocus = useCallback(
     async (appId: string, silent = false) => {

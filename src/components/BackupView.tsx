@@ -96,7 +96,7 @@ export function BackupView({
   const theme = isDark ? 'dark' : 'light';
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-5 py-4">
+    <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[17px] font-semibold tracking-tight">HengSwDoc 配置中心</h2>

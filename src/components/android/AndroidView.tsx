@@ -506,7 +506,7 @@ export function AndroidView({
       </div>
 
       {/* Scrollable Grid */}
-      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-5 pt-3 pb-6">
         {loading ? (
           <div className="flex h-48 items-center justify-center gap-2 text-[13px] text-[#7D8796]">
             <Loader2 className="h-4 w-4 animate-spin" />
