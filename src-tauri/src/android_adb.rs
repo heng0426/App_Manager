@@ -2,8 +2,10 @@ use crate::git_build::CREATE_NO_WINDOW;
 use crate::models::{AdbDevice, AndroidDeviceAppState, AndroidLogcatSnapshot};
 use chrono::{Local, NaiveDateTime, TimeZone};
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -11,6 +13,80 @@ use std::os::windows::process::CommandExt;
 pub enum InstallOutcome {
     Installed,
     SignatureConflict(String),
+}
+
+fn run_adb_timeout(adb_path: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+    let mut cmd = Command::new(adb_path);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("无法执行 adb ({adb_path}): {e}"))?;
+
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stdout_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stderr_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+
+    let stdout_bytes = out_handle.join().unwrap_or_default();
+    let stderr_bytes = err_handle.join().unwrap_or_default();
+
+    let Some(st) = status else {
+        return Err("adb 命令超时".to_string());
+    };
+
+    let stdout = String::from_utf8_lossy(&stdout_bytes).to_string();
+    let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
+    if st.success() {
+        Ok(stdout)
+    } else {
+        let combined = format!("{}\n{}", stderr.trim(), stdout.trim())
+            .trim()
+            .to_string();
+        Err(if combined.is_empty() {
+            format!("adb 退出码 {:?}", st.code())
+        } else {
+            combined
+        })
+    }
 }
 
 fn run_adb(adb_path: &str, args: &[&str]) -> Result<String, String> {
@@ -98,35 +174,66 @@ pub fn parse_adb_devices_output(raw: &str) -> Vec<AdbDevice> {
     devices
 }
 
-pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
-    let out = run_adb(adb_path, &["devices", "-l"])?;
-    let mut devices = parse_adb_devices_output(&out);
-
-    for dev in &mut devices {
-        if dev.state != "device" {
-            continue;
-        }
-        if let Ok(ver) = run_adb(
-            adb_path,
-            &["-s", &dev.serial, "shell", "getprop", "ro.build.version.release"],
-        ) {
-            let trimmed = ver.trim();
-            if !trimmed.is_empty() {
-                dev.android_version = Some(trimmed.to_string());
-            }
-        }
-        if let Ok(batt) = run_adb(adb_path, &["-s", &dev.serial, "shell", "dumpsys", "battery"]) {
-            for line in batt.lines() {
-                let t = line.trim();
-                if let Some(rest) = t.strip_prefix("level:") {
-                    if let Ok(lvl) = rest.trim().parse::<u8>() {
-                        dev.battery_level = Some(lvl);
-                        break;
-                    }
-                }
+pub fn parse_device_probe_output(raw: &str) -> (Option<String>, Option<u8>) {
+    let (ver_part, batt_part) = match raw.split_once("__BATT__") {
+        Some((v, b)) => (v, b),
+        None => (raw, ""),
+    };
+    let android_version = ver_part
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string);
+    let mut battery_level = None;
+    for line in batt_part.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("level:") {
+            if let Ok(lvl) = rest.trim().parse::<u8>() {
+                battery_level = Some(lvl);
+                break;
             }
         }
     }
+    (android_version, battery_level)
+}
+
+pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
+    let out = run_adb_timeout(adb_path, &["devices", "-l"], Duration::from_secs(4))?;
+    let mut devices = parse_adb_devices_output(&out);
+
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for (idx, dev) in devices.iter().enumerate() {
+            if dev.state != "device" {
+                continue;
+            }
+            let serial = dev.serial.clone();
+            handles.push((
+                idx,
+                scope.spawn(move || {
+                    run_adb_timeout(
+                        adb_path,
+                        &[
+                            "-s",
+                            &serial,
+                            "shell",
+                            "getprop ro.build.version.release; echo __BATT__; dumpsys battery",
+                        ],
+                        Duration::from_millis(3500),
+                    )
+                    .ok()
+                    .map(|raw| parse_device_probe_output(&raw))
+                }),
+            ));
+        }
+
+        for (idx, handle) in handles {
+            if let Ok(Some((ver, batt))) = handle.join() {
+                devices[idx].android_version = ver;
+                devices[idx].battery_level = batt;
+            }
+        }
+    });
 
     Ok(devices)
 }
@@ -279,23 +386,42 @@ pub fn parse_dumpsys_package(raw: &str, running: bool) -> AndroidDeviceAppState 
     }
 }
 
-pub fn inspect_device_apps(
-    adb_path: &str,
-    serial: &str,
+pub fn parse_batched_device_apps_output(
+    raw: &str,
     packages: &[String],
 ) -> HashMap<String, AndroidDeviceAppState> {
     let mut result = HashMap::new();
-    if packages.is_empty() {
-        return result;
-    }
+    let mut running_set: HashSet<String> = HashSet::new();
+    let mut pkg_sections: HashMap<String, String> = HashMap::new();
+    let mut current_section: Option<String> = None; // None => __PS__, Some(pkg) => package section
 
-    // Grab running process names once via `ps -A -o NAME` (fallback `ps -A`).
-    let running_set: HashSet<String> = run_adb(adb_path, &["-s", serial, "shell", "ps", "-A"])
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| line.split_whitespace().last())
-        .map(str::to_string)
-        .collect();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed == "__PS__" {
+            current_section = None;
+            continue;
+        }
+        if let Some(pkg) = trimmed.strip_prefix("__PKG__:") {
+            current_section = Some(pkg.trim().to_string());
+            pkg_sections.entry(pkg.trim().to_string()).or_default();
+            continue;
+        }
+        match current_section.as_deref() {
+            None => {
+                if let Some(name) = line.split_whitespace().last() {
+                    if !name.is_empty() {
+                        running_set.insert(name.to_string());
+                    }
+                }
+            }
+            Some(pkg) => {
+                if let Some(buf) = pkg_sections.get_mut(pkg) {
+                    buf.push_str(line);
+                    buf.push('\n');
+                }
+            }
+        }
+    }
 
     for pkg in packages {
         if pkg.trim().is_empty() {
@@ -305,24 +431,66 @@ pub fn inspect_device_apps(
             || running_set
                 .iter()
                 .any(|p| p.starts_with(&format!("{pkg}:")));
-        match run_adb(adb_path, &["-s", serial, "shell", "dumpsys", "package", pkg]) {
-            Ok(out) => {
-                result.insert(pkg.clone(), parse_dumpsys_package(&out, running));
-            }
-            Err(_) => {
-                result.insert(
-                    pkg.clone(),
+        if let Some(section) = pkg_sections.get(pkg.as_str()) {
+            result.insert(pkg.clone(), parse_dumpsys_package(section, running));
+        } else {
+            result.insert(
+                pkg.clone(),
+                AndroidDeviceAppState {
+                    installed: false,
+                    running: false,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
+    result
+}
+
+pub fn inspect_device_apps(
+    adb_path: &str,
+    serial: &str,
+    packages: &[String],
+) -> HashMap<String, AndroidDeviceAppState> {
+    let valid_pkgs: Vec<String> = packages
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+        .map(str::to_string)
+        .collect();
+    if valid_pkgs.is_empty() {
+        return HashMap::new();
+    }
+
+    // Batch process list + filtered `dumpsys package` for all managed apps into ONE Wi-Fi round-trip.
+    let mut script = String::from("echo __PS__; ps -A -o NAME 2>/dev/null || ps -A");
+    for pkg in &valid_pkgs {
+        script.push_str(&format!(
+            "; echo __PKG__:{pkg}; (dumpsys package {pkg} | grep -E 'Package \\[|versionCode=|versionName=|lastUpdateTime=|Unable to find') 2>/dev/null || dumpsys package {pkg}"
+        ));
+    }
+
+    match run_adb_timeout(adb_path, &["-s", serial, "shell", &script], Duration::from_secs(6)) {
+        Ok(out) => parse_batched_device_apps_output(&out, &valid_pkgs),
+        Err(_) => valid_pkgs
+            .into_iter()
+            .map(|pkg| {
+                (
+                    pkg,
                     AndroidDeviceAppState {
                         installed: false,
                         running: false,
                         ..Default::default()
                     },
-                );
-            }
-        }
+                )
+            })
+            .collect(),
     }
-
-    result
 }
 
 pub fn install_apk_on_device(
@@ -575,5 +743,40 @@ abcdef12               unauthorized transport_id:3
             parse_wifi_ip_from_ip_output(route_out).as_deref(),
             Some("192.168.1.55")
         );
+    }
+
+    #[test]
+    fn parses_batched_device_probe_and_apps_output() {
+        let probe = "15\n__BATT__\nCurrent Battery Service state:\n  AC powered: false\n  level: 83\n";
+        let (ver, batt) = parse_device_probe_output(probe);
+        assert_eq!(ver.as_deref(), Some("15"));
+        assert_eq!(batt, Some(83));
+
+        let batched = "\
+__PS__
+NAME
+com.musehelm.app
+com.xiaofu.daily:remote
+__PKG__:com.musehelm.app
+  Package [com.musehelm.app] (abc123):
+    versionCode=12 minSdk=28 targetSdk=34
+    versionName=1.2.0
+    lastUpdateTime=2026-12-18 23:45:00
+__PKG__:com.missing.app
+Unable to find package: com.missing.app
+";
+        let pkgs = vec![
+            "com.musehelm.app".to_string(),
+            "com.missing.app".to_string(),
+        ];
+        let map = parse_batched_device_apps_output(batched, &pkgs);
+        let mh = map.get("com.musehelm.app").unwrap();
+        assert!(mh.installed);
+        assert!(mh.running);
+        assert_eq!(mh.version_name.as_deref(), Some("1.2.0"));
+        assert_eq!(mh.version_code, Some(12));
+        let miss = map.get("com.missing.app").unwrap();
+        assert!(!miss.installed);
+        assert!(!miss.running);
     }
 }

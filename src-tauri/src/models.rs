@@ -527,6 +527,8 @@ pub struct AndroidApp {
     #[serde(default)]
     pub build_variant: AndroidBuildVariant,
     #[serde(default)]
+    pub build_variant_manual: bool,
+    #[serde(default)]
     pub custom_gradle_task: Option<String>,
     #[serde(default)]
     pub custom_apk_path: Option<String>,

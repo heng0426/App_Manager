@@ -99,6 +99,7 @@ export function AndroidView({
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [switchingSerial, setSwitchingSerial] = useState<string | null>(null);
   const [adhocInstalling, setAdhocInstalling] = useState(false);
 
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
@@ -114,7 +115,7 @@ export function AndroidView({
   const [dangerConfirm, setDangerConfirm] = useState<DangerConfirm | null>(null);
 
   const inFlightRef = useRef(false);
-  const selectedSerialRef = useRef<string | null>(snap?.selectedSerial ?? null);
+  const selectionGenRef = useRef(0);
   const hasInitialSnapRef = useRef(snap !== null);
 
   useEffect(() => {
@@ -123,19 +124,19 @@ export function AndroidView({
     onInitialSelectedConsumed?.();
   }, [initialSelectedAppId, onInitialSelectedConsumed]);
 
-  useEffect(() => {
-    selectedSerialRef.current = snap?.selectedSerial ?? null;
-  }, [snap?.selectedSerial]);
-
   const loadSnapshot = useCallback(
     async (rescan = false, silent = false) => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
+      const startGen = selectionGenRef.current;
       if (!silent) setRefreshing(true);
       try {
-        const next = await api.getAndroidDashboard(selectedSerialRef.current, rescan);
-        selectedSerialRef.current = next.selectedSerial;
-        setSnap(next);
+        // Always let backend use its persisted selected_device_serial as single source of truth.
+        const next = await api.getAndroidDashboard(null, rescan);
+        // Discard stale poll results if the user switched devices while this poll was in flight.
+        if (selectionGenRef.current === startGen) {
+          setSnap(next);
+        }
       } catch (e) {
         if (!silent) onNotify('error', `刷新 Android 状态失败: ${String(e)}`);
       } finally {
@@ -233,12 +234,23 @@ export function AndroidView({
   };
 
   const handleSelectDevice = async (serial: string) => {
-    selectedSerialRef.current = serial;
+    if (serial === selectedSerial && switchingSerial === null) return;
+    const myGen = ++selectionGenRef.current;
+    setSwitchingSerial(serial);
+    setSnap((prev) => (prev ? { ...prev, selectedSerial: serial } : prev));
     try {
       const next = await api.selectAndroidDevice(serial);
-      setSnap(next);
+      if (selectionGenRef.current === myGen) {
+        setSnap(next);
+      }
     } catch (e) {
-      onNotify('error', String(e));
+      if (selectionGenRef.current === myGen) {
+        onNotify('error', String(e));
+      }
+    } finally {
+      if (selectionGenRef.current === myGen) {
+        setSwitchingSerial(null);
+      }
     }
   };
 
@@ -449,7 +461,9 @@ export function AndroidView({
                           : 'border-black/[0.08] bg-white/60 text-[#4E5969] hover:bg-white/85 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#B5C0D0]'
                       }`}
                     >
-                      {dev.transport === 'wifi' ? (
+                      {switchingSerial === dev.serial ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : dev.transport === 'wifi' ? (
                         <Wifi className="h-3.5 w-3.5" />
                       ) : (
                         <Usb className="h-3.5 w-3.5" />
@@ -685,21 +699,21 @@ export function AndroidView({
         recentEndpoints={snap?.recentWifiEndpoints ?? []}
         onOpenChange={setWifiOpen}
         onConnect={async (ep) => {
+          selectionGenRef.current += 1;
           const next = await api.adbConnectWifi(ep);
-          selectedSerialRef.current = next.selectedSerial;
           setSnap(next);
           onNotify('success', `已连接无线设备 ${ep}`);
         }}
         onPair={(ep, code) => api.adbPairWifi(ep, code)}
         onDisconnect={async (ep) => {
+          selectionGenRef.current += 1;
           const next = await api.adbDisconnectWifi(ep);
-          selectedSerialRef.current = next.selectedSerial;
           setSnap(next);
           onNotify('info', `已断开 ${ep}`);
         }}
         onEnableUsbWifi={async (usbSerial) => {
+          selectionGenRef.current += 1;
           const next = await api.adbEnableUsbWifi(usbSerial);
-          selectedSerialRef.current = next.selectedSerial;
           setSnap(next);
           onNotify('success', `已切换为无线调试 (${next.selectedSerial ?? '5555'})`);
         }}

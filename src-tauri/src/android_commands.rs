@@ -86,15 +86,31 @@ pub fn build_android_snapshot_blocking(
         .cloned()
         .collect();
 
-    let devices = if let Some(ref adb) = toolchain.adb_path {
-        list_adb_devices(adb).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-
     let preferred = requested_serial
         .filter(|s| !s.trim().is_empty())
         .or_else(|| cfg.settings.android.selected_device_serial.clone());
+
+    let pkgs: Vec<String> = visible_apps
+        .iter()
+        .map(|a| a.package_name.clone())
+        .collect();
+
+    // Overlap `list_adb_devices` and `inspect_device_apps(preferred)` into a single parallel Wi-Fi wave.
+    let (devices, prefetched_states) = if let Some(adb) = toolchain.adb_path.as_deref() {
+        if let Some(pref_serial) = preferred.as_deref() {
+            std::thread::scope(|scope| {
+                let dev_handle = scope.spawn(move || list_adb_devices(adb).unwrap_or_default());
+                let app_handle = scope.spawn(move || inspect_device_apps(adb, pref_serial, &pkgs));
+                let devs = dev_handle.join().unwrap_or_default();
+                let states = app_handle.join().unwrap_or_default();
+                (devs, Some((pref_serial.to_string(), states)))
+            })
+        } else {
+            (list_adb_devices(adb).unwrap_or_default(), None)
+        }
+    } else {
+        (Vec::new(), None)
+    };
 
     let selected_serial = preferred
         .filter(|s| devices.iter().any(|d| d.serial == *s && d.state == "device"))
@@ -115,11 +131,16 @@ pub fn build_android_snapshot_blocking(
     let device_app_states = if let (Some(adb), Some(serial)) =
         (toolchain.adb_path.as_deref(), active_online_serial)
     {
-        let pkgs: Vec<String> = visible_apps
-            .iter()
-            .map(|a| a.package_name.clone())
-            .collect();
-        inspect_device_apps(adb, serial, &pkgs)
+        match prefetched_states {
+            Some((pref_s, states)) if pref_s == serial => states,
+            _ => {
+                let fallback_pkgs: Vec<String> = visible_apps
+                    .iter()
+                    .map(|a| a.package_name.clone())
+                    .collect();
+                inspect_device_apps(adb, serial, &fallback_pkgs)
+            }
+        }
     } else {
         HashMap::new()
     };
@@ -164,6 +185,7 @@ pub async fn emit_android_snapshot(
     app: &AppHandle,
     requested_serial: Option<String>,
 ) -> Option<AndroidDashboardSnapshot> {
+    let start_seq = app.state::<AppState>().current_android_selection_seq();
     let handle = app.clone();
     let snap = tokio::task::spawn_blocking(move || {
         let st = handle.state::<AppState>();
@@ -171,7 +193,10 @@ pub async fn emit_android_snapshot(
     })
     .await
     .ok()?;
-    let _ = app.emit(EVENT_ANDROID_UPDATED, &snap);
+    // Guard against emitting a stale snapshot after the user already switched to another device.
+    if app.state::<AppState>().current_android_selection_seq() == start_seq {
+        let _ = app.emit(EVENT_ANDROID_UPDATED, &snap);
+    }
     Some(snap)
 }
 
@@ -199,15 +224,25 @@ pub async fn select_android_device(
     app: AppHandle,
     serial: Option<String>,
 ) -> Result<AndroidDashboardSnapshot, String> {
-    {
+    let next_serial = serial.clone().filter(|s| !s.trim().is_empty());
+    let my_seq = {
         let st = app.state::<AppState>();
         let mut cfg = st.config.write().unwrap();
-        cfg.settings.android.selected_device_serial = serial.clone().filter(|s| !s.trim().is_empty());
-    }
+        cfg.settings.android.selected_device_serial = next_serial.clone();
+        st.next_android_selection_seq()
+    };
     app.state::<AppState>().persist_config_public()?;
-    emit_android_snapshot(&app, serial)
-        .await
-        .ok_or_else(|| "刷新 Android 状态失败".to_string())
+    let handle = app.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        let st = handle.state::<AppState>();
+        build_android_snapshot_blocking(&st, next_serial)
+    })
+    .await
+    .map_err(|e| format!("刷新 Android 状态失败: {e}"))?;
+    if app.state::<AppState>().current_android_selection_seq() == my_seq {
+        let _ = app.emit(EVENT_ANDROID_UPDATED, &snap);
+    }
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -227,6 +262,7 @@ pub async fn adb_connect_wifi(
         let mut cfg = st.config.write().unwrap();
         push_recent_wifi(&mut cfg.settings.android.recent_wifi_endpoints, &ep);
         cfg.settings.android.selected_device_serial = Some(ep.clone());
+        st.next_android_selection_seq();
     }
     app.state::<AppState>().persist_config_public()?;
     emit_android_snapshot(&app, Some(ep))
@@ -253,9 +289,20 @@ pub async fn adb_disconnect_wifi(
 ) -> Result<AndroidDashboardSnapshot, String> {
     let adb = require_adb_path(&app.state::<AppState>())?;
     let ep = endpoint.trim().to_string();
-    tokio::task::spawn_blocking(move || disconnect_wifi_device(&adb, &ep))
+    let ep_run = ep.clone();
+    tokio::task::spawn_blocking(move || disconnect_wifi_device(&adb, &ep_run))
         .await
         .map_err(|e| format!("断开无线设备异常: {e}"))??;
+
+    {
+        let st = app.state::<AppState>();
+        let mut cfg = st.config.write().unwrap();
+        if cfg.settings.android.selected_device_serial.as_deref() == Some(ep.as_str()) {
+            cfg.settings.android.selected_device_serial = None;
+        }
+        st.next_android_selection_seq();
+    }
+    let _ = app.state::<AppState>().persist_config_public();
 
     emit_android_snapshot(&app, None)
         .await
@@ -277,6 +324,7 @@ pub async fn adb_enable_usb_wifi(
         let mut cfg = st.config.write().unwrap();
         push_recent_wifi(&mut cfg.settings.android.recent_wifi_endpoints, &endpoint);
         cfg.settings.android.selected_device_serial = Some(endpoint.clone());
+        st.next_android_selection_seq();
     }
     app.state::<AppState>().persist_config_public()?;
     emit_android_snapshot(&app, Some(endpoint))
@@ -408,6 +456,7 @@ pub async fn add_android_apk(
             project_dir: None,
             module_dir: "app".to_string(),
             build_variant: AndroidBuildVariant::Release,
+            build_variant_manual: false,
             custom_gradle_task: None,
             custom_apk_path: Some(apk_path),
             archived_apk_path: None,
@@ -455,6 +504,9 @@ pub async fn update_android_app(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         target.build_variant = input.build_variant;
+        if variant_changed {
+            target.build_variant_manual = true;
+        }
         target.custom_gradle_task = input
             .custom_gradle_task
             .map(|s| s.trim().to_string())
