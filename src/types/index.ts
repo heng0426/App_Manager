@@ -418,3 +418,8 @@ export interface GitCommitTarget {
   name: string;
   repoDir: string | null;
 }
+
+export interface PairedBuildResult {
+  tasks: BuildTaskSummary[];
+  warnings: string[];
+}

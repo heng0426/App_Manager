@@ -4,6 +4,7 @@ import {
   GitCommitHorizontal,
   Hammer,
   Loader2,
+  Monitor,
   MoreHorizontal,
   Play,
   Smartphone,
@@ -12,10 +13,12 @@ import {
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { androidSyncMeta } from '@/lib/format';
-import type { AndroidAppView } from '@/types';
+import { pairedWindowsBadge } from '@/lib/pairing';
+import type { AndroidAppView, ManagedAppView } from '@/types';
 
 interface AndroidAppCardProps {
   item: AndroidAppView;
+  pairedWindows?: ManagedAppView | null;
   hasOnlineDevice: boolean;
   busyAction?: boolean;
   draggable?: boolean;
@@ -29,10 +32,12 @@ interface AndroidAppCardProps {
   onForceStop: () => void;
   onOpenGitCommit: () => void;
   onOpenBuildLog: () => void;
+  onJumpToWindows?: (winAppId: string) => void;
 }
 
 export function AndroidAppCard({
   item,
+  pairedWindows = null,
   hasOnlineDevice,
   busyAction = false,
   draggable = false,
@@ -46,9 +51,11 @@ export function AndroidAppCard({
   onForceStop,
   onOpenGitCommit,
   onOpenBuildLog,
+  onJumpToWindows,
 }: AndroidAppCardProps) {
   const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
   const sync = androidSyncMeta(gitBuild.syncState);
+  const winBadge = pairedWindows ? pairedWindowsBadge(pairedWindows) : null;
   const isManualApk = app.sourceKind === 'manualApk';
   const hasProject = Boolean(app.projectDir);
   const installed = Boolean(deviceState?.installed);
@@ -214,6 +221,20 @@ export function AndroidAppCard({
             {gitBuild.branch}
             {gitBuild.commitShort ? ` · ${gitBuild.commitShort}` : ''}
           </span>
+        )}
+        {pairedWindows && winBadge && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onJumpToWindows?.(pairedWindows.app.id);
+            }}
+            data-tooltip={`点击切换到关联 Windows 端 (${pairedWindows.app.name}${pairedWindows.gitBuild.version ? ` v${pairedWindows.gitBuild.version}` : ''})`}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 font-medium transition hover:brightness-95 ${winBadge.toneClass}`}
+          >
+            <Monitor className="h-3 w-3 shrink-0" />
+            <span className="truncate">{winBadge.label}</span>
+          </button>
         )}
       </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Bug,
   CheckCircle2,
   Download,
@@ -9,13 +10,15 @@ import {
   FolderOpen,
   GitCommitHorizontal,
   Hammer,
+  Monitor,
   Play,
+  Power,
   Settings2,
   Square,
   Trash2,
   Unplug,
 } from 'lucide-react';
-import type { AndroidAppView } from '@/types';
+import type { AndroidAppView, ManagedAppView } from '@/types';
 
 export interface AndroidContextMenuState {
   x: number;
@@ -25,6 +28,7 @@ export interface AndroidContextMenuState {
 
 interface AndroidContextMenuProps {
   menu: AndroidContextMenuState | null;
+  pairedWindows?: ManagedAppView | null;
   hasOnlineDevice: boolean;
   onClose: () => void;
   onBuildAndInstall: (appId: string) => void;
@@ -33,6 +37,10 @@ interface AndroidContextMenuProps {
   onInstallExisting: (appId: string) => void;
   onLaunch: (appId: string) => void;
   onForceStop: (appId: string) => void;
+  onPairedLaunch: (winAppId: string, androidAppId: string) => void;
+  onPairedClose: (winAppId: string, androidAppId: string) => void;
+  onPairedBuild: (winAppId: string, androidAppId: string) => void;
+  onJumpToWindows: (winAppId: string) => void;
   onCaptureCrashLog: (item: AndroidAppView) => void;
   onClearData: (item: AndroidAppView) => void;
   onUninstall: (item: AndroidAppView) => void;
@@ -45,6 +53,7 @@ interface AndroidContextMenuProps {
 
 export function AndroidContextMenu({
   menu,
+  pairedWindows = null,
   hasOnlineDevice,
   onClose,
   onBuildAndInstall,
@@ -53,6 +62,10 @@ export function AndroidContextMenu({
   onInstallExisting,
   onLaunch,
   onForceStop,
+  onPairedLaunch,
+  onPairedClose,
+  onPairedBuild,
+  onJumpToWindows,
   onCaptureCrashLog,
   onClearData,
   onUninstall,
@@ -191,6 +204,53 @@ export function AndroidContextMenu({
           <button type="button" className={dangerRowCls} onClick={() => act(() => onUninstall(item))}>
             <Unplug className="h-3.5 w-3.5" />
             <span>从真机卸载</span>
+          </button>
+        </>
+      )}
+
+      {pairedWindows && (
+        <>
+          <div className="my-1 h-px bg-black/[0.07] dark:bg-white/[0.09]" />
+          {hasOnlineDevice && installed && (
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => act(() => onPairedLaunch(pairedWindows.app.id, app.id))}
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>双端联启 (PC + 手机)</span>
+            </button>
+          )}
+          {hasOnlineDevice &&
+            (pairedWindows.runtime.state !== 'stopped' || Boolean(deviceState?.running)) && (
+              <button
+                type="button"
+                className={rowCls}
+                onClick={() => act(() => onPairedClose(pairedWindows.app.id, app.id))}
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>双端关闭</span>
+              </button>
+            )}
+          {hasProject && pairedWindows.gitBuild.hasRepo && (
+            <button
+              type="button"
+              disabled={item.isBuilding || pairedWindows.isBuilding}
+              className={rowCls}
+              onClick={() => act(() => onPairedBuild(pairedWindows.app.id, app.id))}
+            >
+              <Hammer className="h-3.5 w-3.5" />
+              <span>双端重编部署</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={rowCls}
+            onClick={() => act(() => onJumpToWindows(pairedWindows.app.id))}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            <span className="flex-1 text-left">查看关联 Windows 端</span>
+            <ArrowUpRight className="h-3 w-3 opacity-60" />
           </button>
         </>
       )}

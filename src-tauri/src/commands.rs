@@ -20,8 +20,8 @@ use crate::models::{
     AppConfig, AppGroup, AppSettings, AppSourceKind, BackupExportResult, BackupInspectResult,
     BatchActionReport, BuildLogEvent, BuildStage, BuildTaskSummary, CloseBehavior,
     DashboardSnapshot, GitBuildInfo, GitCommitResult, GitRepoStatus, HengDocSummary, ManagedApp,
-    ManagedAppView, ManualAppInput, QuickImportCandidate, RestoreResult, RunState, RuntimeInfo,
-    UpdateAppInput,
+    ManagedAppView, ManualAppInput, PairedBuildResult, QuickImportCandidate, RestoreResult,
+    RunState, RuntimeInfo, UpdateAppInput,
 };
 use crate::paths::normalize_path_key;
 use crate::probe::probe_app_service;
@@ -770,8 +770,9 @@ pub async fn mark_app_up_to_date(
         .filter(|s| Path::new(s).is_dir())
         .ok_or_else(|| "未关联有效的本地源码仓库".to_string())?;
 
+    let scope_dir = resolve_build_dir(&target).map(|p| p.to_path_buf());
     let head_commit = tokio::task::spawn_blocking(move || {
-        resolve_clean_head_for_mark(Path::new(&repo_dir))
+        resolve_clean_head_for_mark(Path::new(&repo_dir), scope_dir.as_deref())
     })
     .await
     .map_err(|e| format!("读取 Git 状态失败: {e}"))??;
@@ -1127,6 +1128,82 @@ pub fn cancel_build(state: State<'_, AppState>, task_id: String) -> Result<(), S
 }
 
 #[tauri::command]
+pub async fn launch_paired_apps(
+    app: AppHandle,
+    windows_app_id: String,
+    android_app_id: String,
+    device_serial: Option<String>,
+) -> Result<String, String> {
+    let serial = crate::android_commands::resolve_online_adb_serial(&app, device_serial).await?;
+    launch_or_focus_app_internal(&app, &windows_app_id, false).await?;
+    crate::android_commands::launch_android_app_cmd(app.clone(), android_app_id, serial).await?;
+    Ok("ok".to_string())
+}
+
+#[tauri::command]
+pub async fn close_paired_apps(
+    app: AppHandle,
+    windows_app_id: String,
+    android_app_id: String,
+    device_serial: Option<String>,
+) -> Result<String, String> {
+    let win_res = close_app_internal(&app, &windows_app_id).await;
+    let android_res = match crate::android_commands::resolve_online_adb_serial(&app, device_serial).await {
+        Ok(serial) => {
+            crate::android_commands::force_stop_android_app_cmd(app.clone(), android_app_id, serial)
+                .await
+        }
+        Err(e) => Err(e),
+    };
+
+    match (win_res, android_res) {
+        (Ok(ref status), Ok(())) if status == "still_running" => Ok("windows_still_running".to_string()),
+        (Ok(_), Ok(())) => Ok("ok".to_string()),
+        (Ok(ref status), Err(ae)) if status == "still_running" => {
+            Err(format!("Windows 端未退出；Android 端停止失败: {ae}"))
+        }
+        (Ok(_), Err(_)) => Ok("windows_only".to_string()),
+        (Err(we), Ok(())) => Err(format!("Android 端已停止，但 Windows 端关闭失败: {we}")),
+        (Err(we), Err(ae)) => Err(format!("双端关闭失败：Windows ({we})；Android ({ae})")),
+    }
+}
+
+#[tauri::command]
+pub async fn start_paired_build(
+    app: AppHandle,
+    windows_app_id: String,
+    android_app_id: String,
+    install_android_after: bool,
+    device_serial: Option<String>,
+) -> Result<PairedBuildResult, String> {
+    let mut tasks = Vec::new();
+    let mut warnings = Vec::new();
+
+    match start_build_and_deploy(app.clone(), windows_app_id).await {
+        Ok(t) => tasks.push(t),
+        Err(e) => warnings.push(format!("Windows 端: {e}")),
+    }
+
+    match crate::android_commands::start_android_build(
+        app.clone(),
+        android_app_id,
+        install_android_after,
+        device_serial,
+    )
+    .await
+    {
+        Ok(t) => tasks.push(t),
+        Err(e) => warnings.push(format!("Android 端: {e}")),
+    }
+
+    if tasks.is_empty() {
+        return Err(warnings.join("；"));
+    }
+
+    Ok(PairedBuildResult { tasks, warnings })
+}
+
+#[tauri::command]
 pub async fn save_group(app: AppHandle, group: AppGroup) -> Result<DashboardSnapshot, String> {
     if group.name.trim().is_empty() {
         return Err("分组名称不能为空".to_string());
@@ -1425,7 +1502,7 @@ pub async fn commit_git_changes(
     files: Option<Vec<String>>,
     push: bool,
 ) -> Result<GitCommitResult, String> {
-    let (repo_dir, is_android) = {
+    let (repo_dir, refresh_android) = {
         let state = app.state::<AppState>();
         let cfg = state.config.read().unwrap();
         if let Some(dir) = cfg
@@ -1435,7 +1512,14 @@ pub async fn commit_git_changes(
             .and_then(|a| a.repo_dir.clone())
             .filter(|s| !s.trim().is_empty())
         {
-            (dir, false)
+            let repo_key = normalize_path_key(&dir);
+            let has_paired_android = cfg.android_apps.iter().any(|a| {
+                a.repo_dir
+                    .as_deref()
+                    .map(|r| normalize_path_key(r) == repo_key)
+                    .unwrap_or(false)
+            });
+            (dir, has_paired_android)
         } else if let Some(dir) = cfg
             .android_apps
             .iter()
@@ -1461,7 +1545,7 @@ pub async fn commit_git_changes(
         state.invalidate_git_cache();
     }
 
-    if is_android {
+    if refresh_android {
         let _ = crate::android_commands::emit_android_snapshot(&app, None).await;
     }
 

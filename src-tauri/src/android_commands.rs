@@ -35,6 +35,32 @@ fn require_adb_path(state: &AppState) -> Result<String, String> {
         .ok_or_else(|| "未检测到 adb.exe，请在「设置 → Android 工具链」检查 SDK 路径".to_string())
 }
 
+pub async fn resolve_online_adb_serial(
+    app: &AppHandle,
+    preferred: Option<String>,
+) -> Result<String, String> {
+    let (adb, saved_serial) = {
+        let st = app.state::<AppState>();
+        let adb = require_adb_path(&st)?;
+        let saved = st.config.read().unwrap().settings.android.selected_device_serial.clone();
+        (adb, saved)
+    };
+    let pref = preferred.filter(|s| !s.trim().is_empty()).or(saved_serial);
+    let serial = tokio::task::spawn_blocking(move || {
+        let devs = list_adb_devices(&adb).unwrap_or_default();
+        pref.filter(|s| devs.iter().any(|d| d.serial == *s && d.state == "device"))
+            .or_else(|| {
+                devs.into_iter()
+                    .find(|d| d.state == "device")
+                    .map(|d| d.serial)
+            })
+    })
+    .await
+    .map_err(|e| format!("查询 ADB 设备异常: {e}"))?;
+
+    serial.ok_or_else(|| "未检测到在线的 Android 真机".to_string())
+}
+
 fn push_recent_wifi(endpoints: &mut Vec<String>, endpoint: &str) {
     let ep = endpoint.trim().to_string();
     if ep.is_empty() {
@@ -496,8 +522,9 @@ pub async fn mark_android_app_up_to_date(
         .filter(|s| Path::new(s).is_dir())
         .ok_or_else(|| "未关联有效的本地源码仓库".to_string())?;
 
+    let scope_dir = target.project_dir.clone();
     let head_commit = tokio::task::spawn_blocking(move || {
-        resolve_clean_head_for_mark(Path::new(&repo_dir))
+        resolve_clean_head_for_mark(Path::new(&repo_dir), scope_dir.as_deref().map(Path::new))
     })
     .await
     .map_err(|e| format!("读取 Git 状态失败: {e}"))??;

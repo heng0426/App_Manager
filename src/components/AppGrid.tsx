@@ -12,6 +12,7 @@ import {
   Power,
   Radio,
   Search,
+  Smartphone,
   Square,
   Upload,
 } from 'lucide-react';
@@ -23,11 +24,14 @@ import { AppCard } from '@/components/AppCard';
 import { OverviewStrip } from '@/components/OverviewStrip';
 import { useSortableDrag } from '@/hooks/useSortableDrag';
 import { buildSyncMeta, formatBytes, formatUptime, runStateMeta } from '@/lib/format';
-import type { AppGroup, ManagedAppView } from '@/types';
+import { pairedAndroidBadge } from '@/lib/pairing';
+import type { AndroidAppView, AppGroup, ManagedAppView } from '@/types';
 
 interface AppGridProps {
   allApps: ManagedAppView[];
   filteredApps: ManagedAppView[];
+  androidByWinId: Map<string, AndroidAppView>;
+  hasOnlineAndroidDevice: boolean;
   activeGroup: AppGroup | null;
   sectionTitle: string;
   canReorder: boolean;
@@ -47,6 +51,7 @@ interface AppGridProps {
   onBuildAndDeploy: (appId: string) => void;
   onOpenGitCommit: (item: ManagedAppView) => void;
   onOpenBuildLog: () => void;
+  onJumpToAndroid: (androidAppId: string) => void;
   onEditGroup?: (group: AppGroup) => void;
   onLaunchGroup?: (groupId: string) => void;
   onCloseGroup?: (groupId: string) => void;
@@ -55,6 +60,8 @@ interface AppGridProps {
 export function AppGrid({
   allApps,
   filteredApps,
+  androidByWinId,
+  hasOnlineAndroidDevice,
   activeGroup,
   sectionTitle,
   canReorder,
@@ -74,6 +81,7 @@ export function AppGrid({
   onBuildAndDeploy,
   onOpenGitCommit,
   onOpenBuildLog,
+  onJumpToAndroid,
   onEditGroup,
   onLaunchGroup,
   onCloseGroup,
@@ -219,6 +227,8 @@ export function AppGrid({
               >
                 <AppCard
                   item={item}
+                  pairedAndroid={androidByWinId.get(item.app.id) ?? null}
+                  hasOnlineAndroidDevice={hasOnlineAndroidDevice}
                   busyAction={busyAppId === item.app.id}
                   draggable={canReorder}
                   isDragging={isDragging}
@@ -233,6 +243,7 @@ export function AppGrid({
                   onBuildAndDeploy={() => onBuildAndDeploy(item.app.id)}
                   onOpenGitCommit={() => onOpenGitCommit(item)}
                   onOpenBuildLog={onOpenBuildLog}
+                  onJumpToAndroid={onJumpToAndroid}
                 />
               </div>
             );
@@ -245,6 +256,10 @@ export function AppGrid({
             const isRunning = runtime.state !== 'stopped';
             const st = runStateMeta(runtime.state);
             const sync = buildSyncMeta(gitBuild.syncState);
+            const pairedAndroid = androidByWinId.get(app.id) ?? null;
+            const androidBadge = pairedAndroid
+              ? pairedAndroidBadge(pairedAndroid, hasOnlineAndroidDevice)
+              : null;
             const isDragging = activeId === app.id;
             const isElevated = isDragging || settlingId === app.id;
 
@@ -333,6 +348,20 @@ export function AppGrid({
                         >
                           <GitCommitHorizontal className="h-2.5 w-2.5" />
                           未提交
+                        </button>
+                      )}
+                      {pairedAndroid && androidBadge && (
+                        <button
+                          type="button"
+                          data-tooltip={`点击切换到关联 Android 端 (${pairedAndroid.app.name})`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpToAndroid(pairedAndroid.app.id);
+                          }}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition hover:brightness-95 ${androidBadge.toneClass}`}
+                        >
+                          <Smartphone className="h-2.5 w-2.5" />
+                          {androidBadge.label}
                         </button>
                       )}
                     </div>

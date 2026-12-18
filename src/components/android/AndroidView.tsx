@@ -48,14 +48,22 @@ import type {
   AndroidDashboardSnapshot,
   AndroidLogcatSnapshot,
   GitCommitTarget,
+  ManagedAppView,
   UpdateAndroidAppInput,
 } from '@/types';
 
 interface AndroidViewProps {
   snapshot: AndroidDashboardSnapshot | null;
+  winByAndroidId: Map<string, ManagedAppView>;
+  initialSelectedAppId?: string | null;
+  onInitialSelectedConsumed?: () => void;
   onSnapshotChange: Dispatch<SetStateAction<AndroidDashboardSnapshot | null>>;
   onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
   onBuildStarted: (taskId: string, appName: string) => void;
+  onPairedLaunch: (winAppId: string, androidAppId: string) => void;
+  onPairedClose: (winAppId: string, androidAppId: string) => void;
+  onPairedBuild: (winAppId: string, androidAppId: string) => void;
+  onJumpToWindows: (winAppId: string) => void;
   onOpenBuildLog: () => void;
   onOpenGitCommit: (target: GitCommitTarget) => void;
   onOpenPath: (path: string) => void;
@@ -73,9 +81,16 @@ type DangerConfirm =
 
 export function AndroidView({
   snapshot: snap,
+  winByAndroidId,
+  initialSelectedAppId = null,
+  onInitialSelectedConsumed,
   onSnapshotChange: setSnap,
   onNotify,
   onBuildStarted,
+  onPairedLaunch,
+  onPairedClose,
+  onPairedBuild,
+  onJumpToWindows,
   onOpenBuildLog,
   onOpenGitCommit,
   onOpenPath,
@@ -101,6 +116,12 @@ export function AndroidView({
   const inFlightRef = useRef(false);
   const selectedSerialRef = useRef<string | null>(snap?.selectedSerial ?? null);
   const hasInitialSnapRef = useRef(snap !== null);
+
+  useEffect(() => {
+    if (!initialSelectedAppId) return;
+    setSelectedAppId(initialSelectedAppId);
+    onInitialSelectedConsumed?.();
+  }, [initialSelectedAppId, onInitialSelectedConsumed]);
 
   useEffect(() => {
     selectedSerialRef.current = snap?.selectedSerial ?? null;
@@ -567,6 +588,7 @@ export function AndroidView({
                 >
                   <AndroidAppCard
                     item={item}
+                    pairedWindows={winByAndroidId.get(id) ?? null}
                     hasOnlineDevice={hasOnlineDevice}
                     busyAction={busyAppId === id}
                     draggable={canReorder}
@@ -582,6 +604,7 @@ export function AndroidView({
                     onForceStop={() => void handleForceStop(id)}
                     onOpenGitCommit={() => onOpenGitCommit(toGitTarget(item))}
                     onOpenBuildLog={onOpenBuildLog}
+                    onJumpToWindows={onJumpToWindows}
                   />
                 </div>
               );
@@ -593,6 +616,7 @@ export function AndroidView({
       {/* Overlays */}
       <AndroidContextMenu
         menu={contextMenu}
+        pairedWindows={contextMenu ? (winByAndroidId.get(contextMenu.item.app.id) ?? null) : null}
         hasOnlineDevice={hasOnlineDevice}
         onClose={() => setContextMenu(null)}
         onBuildAndInstall={(id) => void handleBuild(id, true)}
@@ -601,6 +625,10 @@ export function AndroidView({
         onInstallExisting={(id) => void handleInstallExisting(id, false)}
         onLaunch={(id) => void handleLaunch(id)}
         onForceStop={(id) => void handleForceStop(id)}
+        onPairedLaunch={onPairedLaunch}
+        onPairedClose={onPairedClose}
+        onPairedBuild={onPairedBuild}
+        onJumpToWindows={onJumpToWindows}
         onCaptureCrashLog={(item) => void handleCaptureCrashLog(item)}
         onClearData={(item) => setDangerConfirm({ kind: 'clearData', item })}
         onUninstall={(item) => setDangerConfirm({ kind: 'uninstall', item })}
@@ -613,6 +641,7 @@ export function AndroidView({
 
       <AndroidDetailDrawer
         item={selectedApp}
+        pairedWindows={selectedApp ? (winByAndroidId.get(selectedApp.app.id) ?? null) : null}
         hasOnlineDevice={hasOnlineDevice}
         onClose={() => setSelectedAppId(null)}
         onBuildAndInstall={(id) => void handleBuild(id, true)}
@@ -621,6 +650,10 @@ export function AndroidView({
         onInstallExisting={(id) => void handleInstallExisting(id, false)}
         onLaunch={(id) => void handleLaunch(id)}
         onForceStop={(id) => void handleForceStop(id)}
+        onPairedLaunch={onPairedLaunch}
+        onPairedClose={onPairedClose}
+        onPairedBuild={onPairedBuild}
+        onJumpToWindows={onJumpToWindows}
         onCaptureCrashLog={(item) => void handleCaptureCrashLog(item)}
         onClearData={(item) => setDangerConfirm({ kind: 'clearData', item })}
         onUninstall={(item) => setDangerConfirm({ kind: 'uninstall', item })}

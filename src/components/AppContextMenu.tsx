@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AppWindow,
+  ArrowUpRight,
   CheckCircle2,
   ExternalLink,
   EyeOff,
@@ -13,10 +14,11 @@ import {
   Power,
   Settings2,
   Skull,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { ManagedAppView } from '@/types';
+import type { AndroidAppView, ManagedAppView } from '@/types';
 
 export interface ContextMenuState {
   x: number;
@@ -26,6 +28,8 @@ export interface ContextMenuState {
 
 interface AppContextMenuProps {
   menu: ContextMenuState | null;
+  pairedAndroid?: AndroidAppView | null;
+  hasOnlineAndroidDevice?: boolean;
   onClose: () => void;
   onLaunchOrFocus: (appId: string, silent?: boolean) => void;
   onHideWindow: (appId: string) => void;
@@ -34,6 +38,10 @@ interface AppContextMenuProps {
   onDeployNow: (appId: string) => void;
   onMarkUpToDate: (appId: string) => void;
   onBuildAndDeploy: (appId: string) => void;
+  onPairedLaunch: (winAppId: string, androidAppId: string) => void;
+  onPairedClose: (winAppId: string, androidAppId: string) => void;
+  onPairedBuild: (winAppId: string, androidAppId: string) => void;
+  onJumpToAndroid: (androidAppId: string) => void;
   onOpenGitCommit: (item: ManagedAppView) => void;
   onOpenPath: (path: string) => void;
   onOpenUrl: (url: string) => void;
@@ -43,6 +51,8 @@ interface AppContextMenuProps {
 
 export function AppContextMenu({
   menu,
+  pairedAndroid = null,
+  hasOnlineAndroidDevice = false,
   onClose,
   onLaunchOrFocus,
   onHideWindow,
@@ -51,6 +61,10 @@ export function AppContextMenu({
   onDeployNow,
   onMarkUpToDate,
   onBuildAndDeploy,
+  onPairedLaunch,
+  onPairedClose,
+  onPairedBuild,
+  onJumpToAndroid,
   onOpenGitCommit,
   onOpenPath,
   onOpenUrl,
@@ -181,6 +195,53 @@ export function AppContextMenu({
               <span>提交改动 ({gitBuild.dirtyCount})</span>
             </button>
           )}
+        </>
+      )}
+
+      {pairedAndroid && (
+        <>
+          <div className="my-1 h-px bg-black/[0.07] dark:bg-white/[0.09]" />
+          {hasOnlineAndroidDevice && Boolean(pairedAndroid.deviceState?.installed) && (
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => act(() => onPairedLaunch(app.id, pairedAndroid.app.id))}
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>双端联启 (PC + 手机)</span>
+            </button>
+          )}
+          {hasOnlineAndroidDevice &&
+            (isRunning || Boolean(pairedAndroid.deviceState?.running)) && (
+              <button
+                type="button"
+                className={rowCls}
+                onClick={() => act(() => onPairedClose(app.id, pairedAndroid.app.id))}
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>双端关闭</span>
+              </button>
+            )}
+          {gitBuild.hasRepo && Boolean(pairedAndroid.app.projectDir) && (
+            <button
+              type="button"
+              disabled={item.isBuilding || pairedAndroid.isBuilding}
+              className={`${rowCls} disabled:opacity-45`}
+              onClick={() => act(() => onPairedBuild(app.id, pairedAndroid.app.id))}
+            >
+              <Hammer className="h-3.5 w-3.5" />
+              <span>双端重编部署</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={rowCls}
+            onClick={() => act(() => onJumpToAndroid(pairedAndroid.app.id))}
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            <span className="flex-1 text-left">查看关联 Android 端</span>
+            <ArrowUpRight className="h-3 w-3 opacity-60" />
+          </button>
         </>
       )}
 

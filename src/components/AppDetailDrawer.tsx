@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   AppWindow,
+  ArrowUpRight,
   CheckCircle2,
   ExternalLink,
   FolderCode,
@@ -14,6 +15,7 @@ import {
   Radio,
   Save,
   Skull,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -24,6 +26,7 @@ import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { pickExeFile } from '@/lib/api';
 import {
+  androidSyncMeta,
   buildSyncMeta,
   formatBytes,
   formatTimestamp,
@@ -31,10 +34,12 @@ import {
   runStateMeta,
   splitArgsInput,
 } from '@/lib/format';
-import type { ManagedAppView, ProbeKind, UpdateAppInput } from '@/types';
+import type { AndroidAppView, ManagedAppView, ProbeKind, UpdateAppInput } from '@/types';
 
 interface AppDetailDrawerProps {
   item: ManagedAppView | null;
+  pairedAndroid?: AndroidAppView | null;
+  hasOnlineAndroidDevice?: boolean;
   isDark: boolean;
   onClose: () => void;
   onLaunchOrFocus: (appId: string, silent?: boolean) => void;
@@ -43,6 +48,10 @@ interface AppDetailDrawerProps {
   onDeployNow: (appId: string) => void;
   onMarkUpToDate: (appId: string) => void;
   onBuildAndDeploy: (appId: string) => void;
+  onPairedLaunch: (winAppId: string, androidAppId: string) => void;
+  onPairedClose: (winAppId: string, androidAppId: string) => void;
+  onPairedBuild: (winAppId: string, androidAppId: string) => void;
+  onJumpToAndroid: (androidAppId: string) => void;
   onOpenGitCommit: (item: ManagedAppView) => void;
   onToggleAutostart: (appId: string, enabled: boolean) => void;
   onSaveApp: (input: UpdateAppInput) => Promise<void>;
@@ -53,6 +62,8 @@ interface AppDetailDrawerProps {
 
 export function AppDetailDrawer({
   item,
+  pairedAndroid = null,
+  hasOnlineAndroidDevice = false,
   isDark,
   onClose,
   onLaunchOrFocus,
@@ -61,6 +72,10 @@ export function AppDetailDrawer({
   onDeployNow,
   onMarkUpToDate,
   onBuildAndDeploy,
+  onPairedLaunch,
+  onPairedClose,
+  onPairedBuild,
+  onJumpToAndroid,
   onOpenGitCommit,
   onToggleAutostart,
   onSaveApp,
@@ -80,8 +95,13 @@ export function AppDetailDrawer({
   const [saving, setSaving] = useState(false);
 
   const lastItemRef = useRef<ManagedAppView | null>(null);
-  if (item) lastItemRef.current = item;
+  const lastPairedRef = useRef<AndroidAppView | null>(null);
+  if (item) {
+    lastItemRef.current = item;
+    lastPairedRef.current = pairedAndroid;
+  }
   const displayItem = item ?? lastItemRef.current;
+  const displayPairedAndroid = item ? pairedAndroid : lastPairedRef.current;
 
   const appId = item?.app.id ?? null;
 
@@ -280,6 +300,95 @@ export function AppDetailDrawer({
               </div>
             )}
           </section>
+
+          {/* Paired Android Section */}
+          {displayPairedAndroid && (() => {
+            const peer = displayPairedAndroid;
+            const peerSync = androidSyncMeta(peer.gitBuild.syncState);
+            const peerInstalled = Boolean(peer.deviceState?.installed);
+            const peerRunning = Boolean(peer.deviceState?.running);
+            const canPairedLaunch = hasOnlineAndroidDevice && peerInstalled;
+            const canPairedClose = hasOnlineAndroidDevice && (isRunning || peerRunning);
+            const canPairedBuild = gitBuild.hasRepo && Boolean(peer.app.projectDir);
+            return (
+              <section className="space-y-2.5 rounded-2xl border border-black/[0.07] bg-white/60 p-3.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-[#636C7A] dark:text-[#98A4B8]">
+                    <Smartphone className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="truncate">关联 Android 端</span>
+                    {peer.gitBuild.versionName && (
+                      <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium tabular-nums dark:bg-white/[0.08]">
+                        v{peer.gitBuild.versionName}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${peerSync.toneClass}`}
+                    >
+                      {peerRunning ? '真机运行中' : peerSync.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onJumpToAndroid(peer.app.id)}
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#007AFF] transition hover:bg-black/[0.1] dark:bg-white/[0.08] dark:text-[#4EA8FF] dark:hover:bg-white/[0.14]"
+                    >
+                      切换
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <GlassButton
+                    size="sm"
+                    material={canPairedLaunch ? 'tinted' : undefined}
+                    disabled={!canPairedLaunch}
+                    onClick={() => onPairedLaunch(app.id, peer.app.id)}
+                    icon={<Play className="fill-current" />}
+                    iconPosition="start"
+                    data-tooltip={
+                      !hasOnlineAndroidDevice
+                        ? '需先连接在线 Android 真机'
+                        : !peerInstalled
+                          ? '真机尚未安装该应用'
+                          : '同时拉起 PC 端与手机端'
+                    }
+                    className={
+                      canPairedLaunch
+                        ? 'bg-emerald-600 px-3! text-white dark:bg-emerald-500'
+                        : 'px-3! opacity-50'
+                    }
+                  >
+                    双端启动
+                  </GlassButton>
+                  {canPairedClose && (
+                    <GlassButton
+                      size="sm"
+                      onClick={() => onPairedClose(app.id, peer.app.id)}
+                      icon={<Power />}
+                      iconPosition="start"
+                      className="px-3! text-rose-600 dark:text-rose-400"
+                    >
+                      双端关闭
+                    </GlassButton>
+                  )}
+                  {canPairedBuild && (
+                    <GlassButton
+                      size="sm"
+                      disabled={displayItem.isBuilding || peer.isBuilding}
+                      onClick={() => onPairedBuild(app.id, peer.app.id)}
+                      icon={<Hammer />}
+                      iconPosition="start"
+                      className="px-3!"
+                    >
+                      {displayItem.isBuilding || peer.isBuilding ? '构建中…' : '双端重编'}
+                    </GlassButton>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Git & Build Section */}
           {gitBuild.hasRepo && (

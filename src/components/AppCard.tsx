@@ -9,16 +9,20 @@ import {
   Play,
   Power,
   Radio,
+  Smartphone,
   Upload,
   Zap,
 } from 'lucide-react';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { buildSyncMeta, formatBytes, formatUptime, runStateMeta } from '@/lib/format';
-import type { ManagedAppView } from '@/types';
+import { pairedAndroidBadge } from '@/lib/pairing';
+import type { AndroidAppView, ManagedAppView } from '@/types';
 
 interface AppCardProps {
   item: ManagedAppView;
+  pairedAndroid?: AndroidAppView | null;
+  hasOnlineAndroidDevice?: boolean;
   busyAction?: boolean;
   draggable?: boolean;
   isDragging?: boolean;
@@ -30,10 +34,13 @@ interface AppCardProps {
   onBuildAndDeploy: () => void;
   onOpenGitCommit: () => void;
   onOpenBuildLog: () => void;
+  onJumpToAndroid?: (androidAppId: string) => void;
 }
 
 export function AppCard({
   item,
+  pairedAndroid = null,
+  hasOnlineAndroidDevice = false,
   busyAction = false,
   draggable = false,
   isDragging = false,
@@ -45,11 +52,15 @@ export function AppCard({
   onBuildAndDeploy,
   onOpenGitCommit,
   onOpenBuildLog,
+  onJumpToAndroid,
 }: AppCardProps) {
   const { app, runtime, gitBuild, probeStatus, iconDataUrl, autostartEnabled, isBuilding } = item;
   const isRunning = runtime.state !== 'stopped';
   const status = runStateMeta(runtime.state);
   const syncBadge = buildSyncMeta(gitBuild.syncState);
+  const androidBadge = pairedAndroid
+    ? pairedAndroidBadge(pairedAndroid, hasOnlineAndroidDevice)
+    : null;
 
   return (
     <GlassCard
@@ -201,6 +212,21 @@ export function AppCard({
             {gitBuild.branch}
             {gitBuild.commitShort ? ` · ${gitBuild.commitShort}` : ''}
           </span>
+        )}
+
+        {pairedAndroid && androidBadge && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onJumpToAndroid?.(pairedAndroid.app.id);
+            }}
+            data-tooltip={`点击切换到关联 Android 端 (${pairedAndroid.app.name}${pairedAndroid.gitBuild.versionName ? ` v${pairedAndroid.gitBuild.versionName}` : ''})`}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 font-medium transition hover:brightness-95 ${androidBadge.toneClass}`}
+          >
+            <Smartphone className="h-3 w-3 shrink-0" />
+            <span className="truncate">{androidBadge.label}</span>
+          </button>
         )}
       </div>
 

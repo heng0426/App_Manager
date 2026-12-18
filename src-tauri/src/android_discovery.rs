@@ -1,4 +1,6 @@
-use crate::git_build::{current_head_commit, normalize_remote_web_url, CREATE_NO_WINDOW};
+use crate::git_build::{
+    count_dirty_files, current_head_commit, normalize_remote_web_url, CREATE_NO_WINDOW,
+};
 use crate::models::{
     AndroidApkMetadata, AndroidApp, AndroidBuildVariant, AndroidDeviceAppState,
     AndroidGitBuildInfo, AndroidSettings, AndroidSourceKind, AndroidSyncState,
@@ -1181,9 +1183,10 @@ pub fn inspect_android_git_build_info(
                 commit_short = lines.next().map(str::to_string);
                 commit_message = lines.next().map(str::to_string);
             }
-            dirty_count = run_git_simple(repo_path, &["status", "--porcelain"])
-                .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
-                .unwrap_or(0);
+            dirty_count = count_dirty_files(
+                repo_path,
+                app.project_dir.as_deref().map(Path::new),
+            );
             remote_url = run_git_simple(repo_path, &["remote", "get-url", "origin"])
                 .and_then(|u| normalize_remote_web_url(&u));
         }
@@ -1521,7 +1524,12 @@ android {
             muse.project_dir.as_deref(),
             Some(r"E:\Code\GitHub\Muse_Helm\android")
         );
-        assert_eq!(muse.build_variant, AndroidBuildVariant::Debug);
+        let expected_muse_variant = if ws.join("Muse_Helm").join("android").join("keystore.properties").is_file() {
+            AndroidBuildVariant::Release
+        } else {
+            AndroidBuildVariant::Debug
+        };
+        assert_eq!(muse.build_variant, expected_muse_variant);
     }
 
     #[test]

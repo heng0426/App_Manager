@@ -20,6 +20,7 @@ import type {
   GitRepoStatus,
   HengDocSummary,
   ManualAppInput,
+  PairedBuildResult,
   QuickImportCandidate,
   RestoreResult,
   UpdateAndroidAppInput,
@@ -58,6 +59,39 @@ export const api = {
   startBuildAndDeploy: (appId: string) =>
     invoke<BuildTaskSummary>('start_build_and_deploy', { appId }),
   cancelBuild: (taskId: string) => invoke<void>('cancel_build', { taskId }),
+
+  launchPairedApps: (
+    windowsAppId: string,
+    androidAppId: string,
+    deviceSerial?: string | null,
+  ) =>
+    invoke<string>('launch_paired_apps', {
+      windowsAppId,
+      androidAppId,
+      deviceSerial: deviceSerial ?? null,
+    }),
+  closePairedApps: (
+    windowsAppId: string,
+    androidAppId: string,
+    deviceSerial?: string | null,
+  ) =>
+    invoke<string>('close_paired_apps', {
+      windowsAppId,
+      androidAppId,
+      deviceSerial: deviceSerial ?? null,
+    }),
+  startPairedBuild: (
+    windowsAppId: string,
+    androidAppId: string,
+    installAndroidAfter: boolean,
+    deviceSerial?: string | null,
+  ) =>
+    invoke<PairedBuildResult>('start_paired_build', {
+      windowsAppId,
+      androidAppId,
+      installAndroidAfter,
+      deviceSerial: deviceSerial ?? null,
+    }),
 
   inspectGitChanges: (appId: string) =>
     invoke<GitRepoStatus>('inspect_git_changes', { appId }),
