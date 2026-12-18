@@ -125,7 +125,10 @@ export function AndroidDetailDrawer({
         className="flex-1 bg-black/18 backdrop-blur-[2px] transition-opacity"
         onClick={onClose}
       />
-      <aside className="flex h-full w-[460px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94">
+      <aside
+        data-glass-plane=""
+        className="flex h-full w-[460px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94"
+      >
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-black/[0.07] bg-white/80 dark:border-white/[0.12] dark:bg-white/[0.08]">
@@ -332,24 +335,24 @@ export function AndroidDetailDrawer({
           {/* Editable configuration */}
           <div className="space-y-3 rounded-2xl border border-black/[0.07] bg-white/55 p-3.5 text-[13px] dark:border-white/[0.08] dark:bg-white/[0.04]">
             <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">显示名称</span>
-              <GlassInput size="sm" value={name} onValueChange={setName} />
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">显示名称</span>
+              <GlassInput size="sm" value={name} onValueChange={setName} className="w-full" />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                 包名 (applicationId)
               </span>
               <GlassInput
                 size="sm"
                 value={packageName}
                 onValueChange={setPackageName}
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+              <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                 入口 Activity（留空自动探测）
               </span>
               <GlassInput
@@ -357,7 +360,7 @@ export function AndroidDetailDrawer({
                 value={launchActivity}
                 onValueChange={setLaunchActivity}
                 placeholder=".MainActivity"
-                className="font-mono-code"
+                className="w-full font-mono-code"
               />
             </label>
 
@@ -402,7 +405,7 @@ export function AndroidDetailDrawer({
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                  <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                     自定义 Gradle 任务（留空默认 assembleDebug / assembleRelease）
                   </span>
                   <GlassInput
@@ -410,19 +413,19 @@ export function AndroidDetailDrawer({
                     value={customGradleTask}
                     onValueChange={setCustomGradleTask}
                     placeholder="如 releaseArtifacts"
-                    className="font-mono-code"
+                    className="w-full font-mono-code"
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                  <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
                     独立归档 APK 路径
                   </span>
                   <GlassInput
                     size="sm"
                     value={archivedApkPath}
                     onValueChange={setArchivedApkPath}
-                    className="font-mono-code"
+                    className="w-full font-mono-code"
                   />
                 </label>
               </>
@@ -430,7 +433,7 @@ export function AndroidDetailDrawer({
 
             {app.sourceKind === 'manualApk' && (
               <label className="block space-y-1">
-                <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">本地 APK 路径</span>
+                <span className="block text-[12px] text-[#636C7A] dark:text-[#98A4B8]">本地 APK 路径</span>
                 <div className="flex gap-2">
                   <GlassInput
                     size="sm"

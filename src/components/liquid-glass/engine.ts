@@ -2374,6 +2374,8 @@ function createEngine(): GlassEngine | null {
     v: GlassView
     m: GlassLens
     host: Element
+    /** The overlay/stacking plane this host belongs to (null = base page). Glass only melts within the same plane. */
+    plane: Element | null
     /** Screen px per canvas px, and the lens centre on screen (the canvas's own (cx, cy)). */
     g: number
     sx: number
@@ -2408,6 +2410,23 @@ function createEngine(): GlassEngine | null {
   /** The buttons that were on screen when they were last measured: one that comes or goes changes its neighbours. */
   let shownButtons = new Set<GlassView>()
   let meltsChanged = false
+  const planeOf = (host: Element): Element | null => {
+    let cur = host.parentElement
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (
+        cur.hasAttribute('data-glass-plane') ||
+        cur.hasAttribute('data-glass-popup') ||
+        cur.tagName === 'DIALOG' ||
+        cur.getAttribute('role') === 'dialog' ||
+        cur.getAttribute('role') === 'alertdialog' ||
+        getComputedStyle(cur).position === 'fixed'
+      ) {
+        return cur
+      }
+      cur = cur.parentElement
+    }
+    return null
+  }
   const measure = (v: GlassView, m: GlassLens | null | undefined): Melt | null => {
     const host = hostOf(v)
     if (!host || !m || m.width < 2 || m.height < 2) return null
@@ -2418,6 +2437,7 @@ function createEngine(): GlassEngine | null {
       v,
       m,
       host,
+      plane: planeOf(host),
       g,
       sx: m.screenX,
       sy: m.screenY,
@@ -2487,7 +2507,7 @@ function createEngine(): GlassEngine | null {
     for (const a of pool) {
       const found: { b: Melt; gap: number; k: number; join: number }[] = []
       for (const b of pool) {
-        if (b === a || a.host.contains(b.host) || b.host.contains(a.host)) continue
+        if (b === a || a.plane !== b.plane || a.host.contains(b.host) || b.host.contains(a.host)) continue
         const soft = cohesionSoftness(Math.min(a.rest, b.rest))
         if (soft <= 0) continue
         const gap = Math.max(Math.abs(b.x - a.x) - a.hx - b.hx, Math.abs(b.y - a.y) - a.hy - b.hy)

@@ -27,6 +27,7 @@ import { api } from '@/lib/api';
 import { isBuildActive } from '@/lib/format';
 import { applyThemeDom, getCachedTheme, type ThemeMode } from '@/lib/theme';
 import type {
+  AndroidDashboardSnapshot,
   AppGroup,
   AppSettings,
   BackupInspectResult,
@@ -41,6 +42,7 @@ import type {
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [androidSnapshot, setAndroidSnapshot] = useState<AndroidDashboardSnapshot | null>(null);
   const [nav, setNav] = useState<NavSection>({ kind: 'all' });
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -126,11 +128,20 @@ export default function App() {
 
   useEffect(() => {
     void loadDashboard(true);
+    void api
+      .getAndroidDashboard(null, false)
+      .then((next) => setAndroidSnapshot(next))
+      .catch(() => {});
     let unlistenDash: (() => void) | undefined;
+    let unlistenAndroid: (() => void) | undefined;
     let unlistenBuild: (() => void) | undefined;
 
     void api.onDashboardUpdated((next) => applySnapshot(next)).then((fn) => {
       unlistenDash = fn;
+    });
+
+    void api.onAndroidUpdated((next) => setAndroidSnapshot(next)).then((fn) => {
+      unlistenAndroid = fn;
     });
 
     void api
@@ -156,6 +167,7 @@ export default function App() {
 
     return () => {
       unlistenDash?.();
+      unlistenAndroid?.();
       unlistenBuild?.();
     };
   }, [applySnapshot, loadDashboard]);
@@ -458,12 +470,16 @@ export default function App() {
       try {
         const snap = await api.updateSettings(next);
         applySnapshot(snap);
+        void api
+          .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+          .then(setAndroidSnapshot)
+          .catch(() => {});
         notify('success', '设置已保存');
       } catch (e) {
         notify('error', String(e));
       }
     },
-    [applySnapshot, notify],
+    [androidSnapshot?.selectedSerial, applySnapshot, notify],
   );
 
   const handleViewModeChange = useCallback(
@@ -551,7 +567,7 @@ export default function App() {
           nav={nav}
           onNavigate={setNav}
           apps={apps}
-          androidAppCount={snapshot?.androidAppCount ?? 0}
+          androidAppCount={androidSnapshot ? androidSnapshot.apps.length : (snapshot?.androidAppCount ?? 0)}
           groups={groups}
           onCreateGroup={() => setGroupDialog({ open: true, editing: null })}
           onLaunchGroup={(id) => void handleLaunchGroup(id)}
@@ -561,6 +577,8 @@ export default function App() {
         <main className="relative min-w-0 flex-1 overflow-hidden">
           {nav.kind === 'android' ? (
             <AndroidView
+              snapshot={androidSnapshot}
+              onSnapshotChange={setAndroidSnapshot}
               onNotify={notify}
               onBuildStarted={(taskId) => {
                 setSelectedBuildTaskId(taskId);
@@ -591,6 +609,10 @@ export default function App() {
               onRescan={async () => {
                 const snap = await api.rescanWorkspace();
                 applySnapshot(snap);
+                void api
+                  .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+                  .then(setAndroidSnapshot)
+                  .catch(() => {});
                 notify(
                   'success',
                   `扫描完成：桌面 ${snap.apps.length} 项 · Android ${snap.androidAppCount} 项`,
@@ -599,6 +621,10 @@ export default function App() {
               onRestoreHidden={async () => {
                 const snap = await api.restoreHiddenApps();
                 applySnapshot(snap);
+                void api
+                  .getAndroidDashboard(androidSnapshot?.selectedSerial ?? null, false)
+                  .then(setAndroidSnapshot)
+                  .catch(() => {});
                 notify('success', '已恢复所有隐藏的自动发现项目');
               }}
               onOpenPath={handleOpenPath}

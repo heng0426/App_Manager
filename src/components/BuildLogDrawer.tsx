@@ -41,7 +41,10 @@ export function BuildLogDrawer({
         className="flex-1 bg-black/18 backdrop-blur-[2px]"
         onClick={onClose}
       />
-      <aside className="flex h-full w-[580px] max-w-[94vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/94 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#111623]/95">
+      <aside
+        data-glass-plane=""
+        className="flex h-full w-[580px] max-w-[94vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/94 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#111623]/95"
+      >
         <div className="flex items-center justify-between border-b border-black/[0.07] px-5 py-3.5 dark:border-white/[0.08]">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-[#007AFF]" />

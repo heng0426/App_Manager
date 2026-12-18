@@ -133,7 +133,10 @@ export function AppDetailDrawer({
         className="flex-1 bg-black/18 backdrop-blur-[2px] transition-opacity"
         onClick={onClose}
       />
-      <aside className="flex h-full w-[450px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94">
+      <aside
+        data-glass-plane=""
+        className="flex h-full w-[450px] max-w-[92vw] flex-col border-l border-black/[0.08] bg-[#F5F7FB]/92 shadow-2xl backdrop-blur-2xl dark:border-white/[0.1] dark:bg-[#131826]/94"
+      >
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-black/[0.07] bg-white/80 dark:border-white/[0.12] dark:bg-white/[0.08]">
