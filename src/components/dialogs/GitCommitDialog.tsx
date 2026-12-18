@@ -16,10 +16,10 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { api } from '@/lib/api';
-import type { GitCommitResult, GitRepoStatus, ManagedAppView } from '@/types';
+import type { GitCommitResult, GitCommitTarget, GitRepoStatus } from '@/types';
 
 interface GitCommitDialogProps {
-  item: ManagedAppView | null;
+  item: GitCommitTarget | null;
   isDark: boolean;
   onClose: () => void;
   onOpenPath: (path: string) => void;
@@ -69,7 +69,7 @@ export function GitCommitDialog({
   onOpenPath,
   onCommitted,
 }: GitCommitDialogProps) {
-  const lastItemRef = useRef<ManagedAppView | null>(null);
+  const lastItemRef = useRef<GitCommitTarget | null>(null);
   if (item) lastItemRef.current = item;
   const activeItem = item ?? lastItemRef.current;
 
@@ -100,7 +100,7 @@ export function GitCommitDialog({
     setError(null);
     setStatus(null);
     setSelectedPaths([]);
-    void loadStatus(item.app.id);
+    void loadStatus(item.id);
   }, [item, loadStatus]);
 
   const files = status?.files ?? [];
@@ -122,8 +122,8 @@ export function GitCommitDialog({
     setError(null);
     try {
       const filesArg = allSelected ? null : selectedPaths;
-      const res = await api.commitGitChanges(item.app.id, message.trim(), filesArg, push);
-      onCommitted(item.app.name, res);
+      const res = await api.commitGitChanges(item.id, message.trim(), filesArg, push);
+      onCommitted(item.name, res);
       onClose();
     } catch (e) {
       setError(String(e));
@@ -141,7 +141,7 @@ export function GitCommitDialog({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <GlassDialogTitle className="truncate">
-              提交改动 · {activeItem?.app.name ?? ''}
+              提交改动 · {activeItem?.name ?? ''}
             </GlassDialogTitle>
             {status?.branch && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 font-mono-code text-[11px] text-[#5B6472] dark:bg-white/[0.08] dark:text-[#A4B0C2]">
@@ -159,7 +159,7 @@ export function GitCommitDialog({
             <button
               type="button"
               disabled={loading || Boolean(submitting)}
-              onClick={() => void loadStatus(item.app.id)}
+              onClick={() => void loadStatus(item.id)}
               data-tooltip="刷新文件列表"
               aria-label="刷新文件列表"
               className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6E7787] transition hover:bg-black/[0.07] hover:text-[#1D1D1F] disabled:opacity-45 dark:text-[#8D99AE] dark:hover:bg-white/[0.1] dark:hover:text-white"
@@ -261,11 +261,11 @@ export function GitCommitDialog({
         </div>
 
         <GlassDialogFooter className="mt-4 flex items-center justify-between gap-2">
-          {activeItem?.app.repoDir ? (
+          {activeItem?.repoDir ? (
             <GlassButton
               size="sm"
               disabled={Boolean(submitting)}
-              onClick={() => onOpenPath(activeItem.app.repoDir!)}
+              onClick={() => onOpenPath(activeItem.repoDir!)}
               icon={<FolderCode />}
               iconPosition="start"
               className="px-2.5!"

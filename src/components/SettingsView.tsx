@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  CheckCircle2,
   FolderOpen,
   Keyboard,
   Monitor,
@@ -7,7 +8,9 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Smartphone,
   Sun,
+  XCircle,
 } from 'lucide-react';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
@@ -15,11 +18,18 @@ import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
 import { pickFolder } from '@/lib/api';
-import type { AppSettings, CloseBehavior, ThemeMode } from '@/types';
+import type {
+  AndroidSettings,
+  AndroidToolchainStatus,
+  AppSettings,
+  CloseBehavior,
+  ThemeMode,
+} from '@/types';
 
 interface SettingsViewProps {
   appVersion: string;
   settings: AppSettings;
+  androidToolchain: AndroidToolchainStatus;
   hotkeyConflict: string | null;
   selfDataDir: string;
   isDark: boolean;
@@ -51,6 +61,7 @@ function formatKeyEventToShortcut(e: KeyboardEvent<HTMLButtonElement>): string |
 export function SettingsView({
   appVersion,
   settings,
+  androidToolchain,
   hotkeyConflict,
   selfDataDir,
   isDark,
@@ -82,8 +93,19 @@ export function SettingsView({
           ? settings.autostartEnabled
           : curr.autostartEnabled,
       viewMode: curr.viewMode === prev.viewMode ? settings.viewMode : curr.viewMode,
+      android:
+        JSON.stringify(curr.android) === JSON.stringify(prev.android)
+          ? settings.android
+          : curr.android,
     }));
   }, [settingsKey]);
+
+  const updateAndroidDraft = <K extends keyof AndroidSettings>(
+    key: K,
+    value: AndroidSettings[K],
+  ) => {
+    setDraft((prev) => ({ ...prev, android: { ...prev.android, [key]: value } }));
+  };
 
   const theme = isDark ? 'dark' : 'light';
   const dirty = JSON.stringify(draft) !== settingsKey;
@@ -234,10 +256,109 @@ export function SettingsView({
           </div>
         </GlassCard>
 
+        {/* Android Toolchain & Install Behavior */}
+        <GlassCard className="space-y-3.5 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-[14px] font-medium">Android 工具链与装机</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {[
+                { label: 'ADB', ok: androidToolchain.adbOk },
+                { label: 'JDK', ok: androidToolchain.javaOk },
+                { label: 'SDK', ok: androidToolchain.sdkOk },
+                { label: 'aapt2', ok: Boolean(androidToolchain.aapt2Path) },
+              ].map((item) => (
+                <span
+                  key={item.label}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                    item.ok
+                      ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-500/14 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {item.ok ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <XCircle className="h-3 w-3" />
+                  )}
+                  {item.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="text-[13px] font-medium">安装 APK 成功后自动在真机启动</div>
+            <Switch
+              size="sm"
+              theme={theme}
+              label=""
+              checked={draft.android.autoLaunchAfterInstall}
+              onChange={(checked) => {
+                const nextAndroid = { ...settings.android, autoLaunchAfterInstall: checked };
+                setDraft((prev) => ({
+                  ...prev,
+                  android: { ...prev.android, autoLaunchAfterInstall: checked },
+                }));
+                void commit({ ...settings, android: nextAndroid });
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 border-t border-black/[0.06] pt-3 sm:grid-cols-2 dark:border-white/[0.07]">
+            <label className="block space-y-1">
+              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">JAVA_HOME</span>
+              <GlassInput
+                size="sm"
+                value={draft.android.jdkHome}
+                onValueChange={(v) => updateAndroidDraft('jdkHome', v)}
+                placeholder={androidToolchain.javaHome ?? '自动探测'}
+                className="font-mono-code"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">ANDROID_HOME</span>
+              <GlassInput
+                size="sm"
+                value={draft.android.sdkRoot}
+                onValueChange={(v) => updateAndroidDraft('sdkRoot', v)}
+                placeholder={androidToolchain.sdkRoot ?? '自动探测'}
+                className="font-mono-code"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                GRADLE_USER_HOME
+              </span>
+              <GlassInput
+                size="sm"
+                value={draft.android.gradleUserHome}
+                onValueChange={(v) => updateAndroidDraft('gradleUserHome', v)}
+                placeholder={androidToolchain.gradleUserHome ?? '自动探测'}
+                className="font-mono-code"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[12px] text-[#636C7A] dark:text-[#98A4B8]">
+                ANDROID_USER_HOME
+              </span>
+              <GlassInput
+                size="sm"
+                value={draft.android.androidUserHome}
+                onValueChange={(v) => updateAndroidDraft('androidUserHome', v)}
+                placeholder={androidToolchain.androidUserHome ?? '自动探测'}
+                className="font-mono-code"
+              />
+            </label>
+          </div>
+        </GlassCard>
+
         {/* Paths */}
         <GlassCard className="space-y-3.5 rounded-2xl p-4">
           <label className="block space-y-1.5">
-            <span className="text-[13px] font-medium">同级开发工作区根目录（自动扫描 Tauri 项目）</span>
+            <span className="text-[13px] font-medium">同级开发工作区根目录（自动扫描 Tauri 与 Android 项目）</span>
             <div className="flex gap-2">
               <GlassInput
                 size="sm"

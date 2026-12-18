@@ -14,6 +14,7 @@ export type BuildStage =
   | 'stopping'
   | 'building'
   | 'deploying'
+  | 'installing'
   | 'restarting'
   | 'succeeded'
   | 'failed'
@@ -64,6 +65,16 @@ export interface AppGroup {
   color: string;
 }
 
+export interface AndroidSettings {
+  autoLaunchAfterInstall: boolean;
+  jdkHome: string;
+  sdkRoot: string;
+  gradleUserHome: string;
+  androidUserHome: string;
+  selectedDeviceSerial: string | null;
+  recentWifiEndpoints: string[];
+}
+
 export interface AppSettings {
   workspaceRoot: string;
   deployRoot: string;
@@ -72,6 +83,7 @@ export interface AppSettings {
   globalHotkey: string;
   autostartEnabled: boolean;
   viewMode: 'grid' | 'list';
+  android: AndroidSettings;
 }
 
 export interface RuntimeInfo {
@@ -161,6 +173,8 @@ export interface DashboardSnapshot {
   activeBuilds: BuildTaskSummary[];
   selfDataDir: string;
   hengDocRoot: string;
+  androidAppCount: number;
+  androidToolchain: AndroidToolchainStatus;
 }
 
 export interface ManualAppInput {
@@ -250,6 +264,157 @@ export interface GitCommitResult {
 export type NavSection =
   | { kind: 'all' }
   | { kind: 'running' }
+  | { kind: 'android' }
   | { kind: 'group'; groupId: string }
   | { kind: 'backup' }
   | { kind: 'settings' };
+
+// ===== Android Management Types =====
+
+export type AndroidSourceKind = 'discoveredGradle' | 'manualProject' | 'manualApk';
+export type AndroidBuildVariant = 'debug' | 'release';
+export type AndroidSyncState =
+  | 'synced'
+  | 'deviceOutdated'
+  | 'notInstalled'
+  | 'buildBehind'
+  | 'notBuilt'
+  | 'noDevice';
+
+export interface AndroidApp {
+  id: string;
+  name: string;
+  sourceKind: AndroidSourceKind;
+  packageName: string;
+  launchActivity: string | null;
+  repoDir: string | null;
+  projectDir: string | null;
+  moduleDir: string;
+  buildVariant: AndroidBuildVariant;
+  customGradleTask: string | null;
+  customApkPath: string | null;
+  archivedApkPath: string | null;
+  archivedCommit: string | null;
+  sourceIconPath: string | null;
+  hidden: boolean;
+  order: number;
+}
+
+export interface AndroidToolchainStatus {
+  adbPath: string | null;
+  adbOk: boolean;
+  aapt2Path: string | null;
+  javaHome: string | null;
+  javaOk: boolean;
+  sdkRoot: string | null;
+  sdkOk: boolean;
+  gradleUserHome: string | null;
+  androidUserHome: string | null;
+}
+
+export interface AdbDevice {
+  serial: string;
+  state: string;
+  model: string | null;
+  product: string | null;
+  transport: 'usb' | 'wifi' | string;
+  androidVersion: string | null;
+  batteryLevel: number | null;
+}
+
+export interface AndroidDeviceAppState {
+  installed: boolean;
+  versionName: string | null;
+  versionCode: number | null;
+  running: boolean;
+  lastUpdateTime: number | null;
+}
+
+export interface AndroidGitBuildInfo {
+  hasRepo: boolean;
+  branch: string | null;
+  commitShort: string | null;
+  commitMessage: string | null;
+  dirtyCount: number;
+  remoteUrl: string | null;
+  versionName: string | null;
+  versionCode: number | null;
+  hasReleaseSigning: boolean;
+  builtApkPath: string | null;
+  builtApkExists: boolean;
+  builtApkMtime: number | null;
+  builtApkSize: number | null;
+  archivedApkExists: boolean;
+  archivedApkMtime: number | null;
+  effectiveApkPath: string | null;
+  effectiveApkSize: number | null;
+  syncState: AndroidSyncState;
+}
+
+export interface AndroidAppView {
+  app: AndroidApp;
+  iconDataUrl: string | null;
+  gitBuild: AndroidGitBuildInfo;
+  deviceState: AndroidDeviceAppState | null;
+  isBuilding: boolean;
+}
+
+export interface AndroidDashboardSnapshot {
+  devices: AdbDevice[];
+  selectedSerial: string | null;
+  toolchain: AndroidToolchainStatus;
+  apps: AndroidAppView[];
+  recentWifiEndpoints: string[];
+}
+
+export interface AndroidApkMetadata {
+  apkPath: string;
+  packageName: string;
+  appName: string | null;
+  versionName: string | null;
+  versionCode: number | null;
+  launchActivity: string | null;
+  iconEntry: string | null;
+  sizeBytes: number;
+}
+
+export interface AddAndroidProjectInput {
+  projectDir: string;
+  name: string | null;
+}
+
+export interface AddAndroidApkInput {
+  apkPath: string;
+  name: string | null;
+  packageName: string | null;
+}
+
+export interface UpdateAndroidAppInput {
+  id: string;
+  name: string;
+  packageName: string;
+  launchActivity: string | null;
+  buildVariant: AndroidBuildVariant;
+  customGradleTask: string | null;
+  customApkPath: string | null;
+  archivedApkPath: string | null;
+}
+
+export interface AndroidInstallResult {
+  status: 'installed' | 'signature_conflict' | string;
+  launched: boolean;
+  message: string;
+}
+
+export interface AndroidLogcatSnapshot {
+  packageName: string;
+  deviceSerial: string;
+  capturedAt: number;
+  lines: string[];
+}
+
+export interface GitCommitTarget {
+  id: string;
+  name: string;
+  repoDir: string | null;
+}

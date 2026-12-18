@@ -1,3 +1,6 @@
+pub mod android_adb;
+pub mod android_commands;
+pub mod android_discovery;
 pub mod autostart_mgr;
 pub mod commands;
 pub mod discovery;
@@ -12,6 +15,7 @@ pub mod process_mgr;
 pub mod storage;
 pub mod tray;
 
+use crate::android_discovery::{discover_android_apps, merge_discovered_android_apps};
 use crate::commands::{refresh_and_emit_dashboard, AppState};
 use crate::discovery::{discover_tauri_apps, merge_discovered_apps};
 use crate::hotkey::apply_global_hotkey;
@@ -102,11 +106,14 @@ pub fn run() {
     let data_dir = resolve_data_dir().expect("无法解析 App Manager 数据目录");
     let mut initial_config = load_config(&data_dir).unwrap_or_default();
 
-    // Auto-discover sibling Tauri apps on startup without clobbering user customizations.
+    // Auto-discover sibling Tauri & Android apps on startup without clobbering user customizations.
     let ws_root = PathBuf::from(&initial_config.settings.workspace_root);
     let deploy_root = PathBuf::from(&initial_config.settings.deploy_root);
     let discovered = discover_tauri_apps(&ws_root, &deploy_root, &heng_doc_root);
-    if merge_discovered_apps(&mut initial_config, discovered) || !paths::config_file_path(&data_dir).is_file() {
+    let discovered_android = discover_android_apps(&ws_root, &deploy_root);
+    let merged_tauri = merge_discovered_apps(&mut initial_config, discovered);
+    let merged_android = merge_discovered_android_apps(&mut initial_config, discovered_android);
+    if merged_tauri || merged_android || !paths::config_file_path(&data_dir).is_file() {
         let _ = save_config(&data_dir, &initial_config);
     }
 
@@ -248,6 +255,26 @@ pub fn run() {
             commands::restore_heng_backup,
             commands::open_path_in_explorer,
             commands::open_external_url,
+            android_commands::get_android_dashboard,
+            android_commands::select_android_device,
+            android_commands::adb_connect_wifi,
+            android_commands::adb_pair_wifi,
+            android_commands::adb_disconnect_wifi,
+            android_commands::adb_enable_usb_wifi,
+            android_commands::inspect_android_apk,
+            android_commands::add_android_project,
+            android_commands::add_android_apk,
+            android_commands::update_android_app,
+            android_commands::remove_android_app,
+            android_commands::reorder_android_apps,
+            android_commands::start_android_build,
+            android_commands::install_android_app,
+            android_commands::install_adhoc_apk,
+            android_commands::launch_android_app_cmd,
+            android_commands::force_stop_android_app_cmd,
+            android_commands::uninstall_android_app_cmd,
+            android_commands::clear_android_app_data_cmd,
+            android_commands::capture_android_crash_log_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running App Manager");
