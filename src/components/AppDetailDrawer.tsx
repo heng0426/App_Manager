@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   AppWindow,
+  CheckCircle2,
   ExternalLink,
   FolderCode,
   FolderCog,
@@ -40,6 +41,7 @@ interface AppDetailDrawerProps {
   onCloseApp: (appId: string) => void;
   onForceKill: (appId: string) => void;
   onDeployNow: (appId: string) => void;
+  onMarkUpToDate: (appId: string) => void;
   onBuildAndDeploy: (appId: string) => void;
   onOpenGitCommit: (item: ManagedAppView) => void;
   onToggleAutostart: (appId: string, enabled: boolean) => void;
@@ -57,6 +59,7 @@ export function AppDetailDrawer({
   onCloseApp,
   onForceKill,
   onDeployNow,
+  onMarkUpToDate,
   onBuildAndDeploy,
   onOpenGitCommit,
   onToggleAutostart,
@@ -339,6 +342,18 @@ export function AppDetailDrawer({
                     className="px-3!"
                   >
                     同步部署
+                  </GlassButton>
+                )}
+                {gitBuild.syncState === 'buildBehind' && (
+                  <GlassButton
+                    size="sm"
+                    disabled={displayItem.isBuilding}
+                    onClick={() => onMarkUpToDate(app.id)}
+                    icon={<CheckCircle2 />}
+                    iconPosition="start"
+                    className="px-3!"
+                  >
+                    标记为最新
                   </GlassButton>
                 )}
                 {gitBuild.dirtyCount > 0 && (

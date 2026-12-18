@@ -10,7 +10,7 @@ use crate::android_discovery::{
     resolve_android_toolchain, resolve_effective_apk_path, resolve_gradle_task,
 };
 use crate::commands::{refresh_and_emit_dashboard, AppState, EVENT_BUILD_LOG};
-use crate::git_build::{current_head_commit, CREATE_NO_WINDOW};
+use crate::git_build::{current_head_commit, resolve_clean_head_for_mark, CREATE_NO_WINDOW};
 use crate::icon_extractor::resolve_android_icon_data_url;
 use crate::models::{
     AddAndroidApkInput, AddAndroidProjectInput, AndroidApkMetadata, AndroidApp, AndroidAppView,
@@ -460,6 +460,55 @@ pub async fn update_android_app(
     {
         let st = app.state::<AppState>();
         st.android_icon_cache.write().unwrap().remove(&input.id);
+        st.persist_config_public()?;
+    }
+
+    emit_android_snapshot(&app, None)
+        .await
+        .ok_or_else(|| "刷新 Android 列表失败".to_string())
+}
+
+#[tauri::command]
+pub async fn mark_android_app_up_to_date(
+    app: AppHandle,
+    app_id: String,
+) -> Result<AndroidDashboardSnapshot, String> {
+    let target = {
+        let st = app.state::<AppState>();
+        let cfg = st.config.read().unwrap();
+        cfg.android_apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .cloned()
+            .ok_or_else(|| "未找到目标 Android 应用".to_string())?
+    };
+
+    let has_apk = resolve_effective_apk_path(&target)
+        .map(|p| p.is_file())
+        .unwrap_or(false);
+    if !has_apk {
+        return Err("尚未找到已构建的 APK，无法标记为最新".to_string());
+    }
+
+    let repo_dir = target
+        .repo_dir
+        .clone()
+        .filter(|s| Path::new(s).is_dir())
+        .ok_or_else(|| "未关联有效的本地源码仓库".to_string())?;
+
+    let head_commit = tokio::task::spawn_blocking(move || {
+        resolve_clean_head_for_mark(Path::new(&repo_dir))
+    })
+    .await
+    .map_err(|e| format!("读取 Git 状态失败: {e}"))??;
+
+    {
+        let st = app.state::<AppState>();
+        let mut cfg = st.config.write().unwrap();
+        if let Some(item) = cfg.android_apps.iter_mut().find(|a| a.id == app_id) {
+            item.archived_commit = Some(head_commit);
+        }
+        drop(cfg);
         st.persist_config_public()?;
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AppWindow,
+  CheckCircle2,
   ExternalLink,
   EyeOff,
   FolderCode,
@@ -31,6 +32,7 @@ interface AppContextMenuProps {
   onCloseApp: (appId: string) => void;
   onForceKill: (appId: string) => void;
   onDeployNow: (appId: string) => void;
+  onMarkUpToDate: (appId: string) => void;
   onBuildAndDeploy: (appId: string) => void;
   onOpenGitCommit: (item: ManagedAppView) => void;
   onOpenPath: (path: string) => void;
@@ -47,6 +49,7 @@ export function AppContextMenu({
   onCloseApp,
   onForceKill,
   onDeployNow,
+  onMarkUpToDate,
   onBuildAndDeploy,
   onOpenGitCommit,
   onOpenPath,
@@ -155,6 +158,17 @@ export function AppContextMenu({
             <button type="button" className={rowCls} onClick={() => act(() => onDeployNow(app.id))}>
               <Upload className="h-3.5 w-3.5" />
               <span>部署现有 Release 产物</span>
+            </button>
+          )}
+          {gitBuild.syncState === 'buildBehind' && (
+            <button
+              type="button"
+              disabled={item.isBuilding}
+              className={`${rowCls} disabled:opacity-45`}
+              onClick={() => act(() => onMarkUpToDate(app.id))}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>标记为最新</span>
             </button>
           )}
           {gitBuild.dirtyCount > 0 && (

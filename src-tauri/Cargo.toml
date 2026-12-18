@@ -1,6 +1,6 @@
 [package]
 name = "app-manager"
-version = "1.2.3"
+version = "1.3.0"
 description = "App Manager - Personal desktop tools hub with Liquid Glass UI, zero-invasive process control, build sync, and HengSwDoc backup"
 authors = ["Heng"]
 edition = "2021"

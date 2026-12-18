@@ -9,7 +9,7 @@ use crate::discovery::{
 };
 use crate::git_build::{
     commit_and_optionally_push, current_head_commit, inspect_git_build_info,
-    inspect_git_repo_status, BuildRegistry, CREATE_NO_WINDOW,
+    inspect_git_repo_status, resolve_clean_head_for_mark, BuildRegistry, CREATE_NO_WINDOW,
 };
 use crate::heng_backup::{
     export_heng_doc_zip, inspect_backup_zip, list_heng_doc_summaries, restore_backup_zip,
@@ -728,6 +728,65 @@ pub async fn deploy_app_now(app: AppHandle, app_id: String) -> Result<DashboardS
             let _ = launch_app(&t, was_tray);
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
+    }
+
+    refresh_and_emit_dashboard(&app)
+        .await
+        .ok_or_else(|| "刷新面板失败".to_string())
+}
+
+#[tauri::command]
+pub async fn mark_app_up_to_date(
+    app: AppHandle,
+    app_id: String,
+) -> Result<DashboardSnapshot, String> {
+    let target = {
+        let state = app.state::<AppState>();
+        let cfg = state.config.read().unwrap();
+        cfg.apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .cloned()
+            .ok_or_else(|| "未找到目标应用".to_string())?
+    };
+
+    let has_binary = target
+        .deployed_exe
+        .as_deref()
+        .map(|p| Path::new(p).is_file())
+        .unwrap_or(false)
+        || target
+            .build_output_exe
+            .as_deref()
+            .map(|p| Path::new(p).is_file())
+            .unwrap_or(false);
+    if !has_binary {
+        return Err("尚未找到已编译产物，无法标记为最新".to_string());
+    }
+
+    let repo_dir = target
+        .repo_dir
+        .clone()
+        .filter(|s| Path::new(s).is_dir())
+        .ok_or_else(|| "未关联有效的本地源码仓库".to_string())?;
+
+    let head_commit = tokio::task::spawn_blocking(move || {
+        resolve_clean_head_for_mark(Path::new(&repo_dir))
+    })
+    .await
+    .map_err(|e| format!("读取 Git 状态失败: {e}"))??;
+
+    {
+        let state = app.state::<AppState>();
+        let mut cfg = state.config.write().unwrap();
+        if let Some(a) = cfg.apps.iter_mut().find(|a| a.id == app_id) {
+            a.deployed_commit = Some(head_commit);
+        }
+    }
+    {
+        let state = app.state::<AppState>();
+        state.invalidate_app_caches(&app_id);
+        state.persist_current_config()?;
     }
 
     refresh_and_emit_dashboard(&app)
