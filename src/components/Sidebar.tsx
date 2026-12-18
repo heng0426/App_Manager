@@ -2,7 +2,7 @@ import {
   Activity,
   Archive,
   FolderKanban,
-  LayoutGrid,
+  Monitor,
   Play,
   Plus,
   Settings,
@@ -50,15 +50,15 @@ export function Sidebar({
     }`;
 
   return (
-    <aside className="flex w-[224px] shrink-0 flex-col border-r border-black/[0.06] bg-white/38 px-2.5 py-3 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#111622]/55">
+    <aside className="flex w-[224px] shrink-0 flex-col overflow-x-hidden border-r border-black/[0.06] bg-white/38 px-2.5 py-3 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#111622]/55">
       <nav className="space-y-1">
         <button
           type="button"
           className={navItemClass(isNavActive({ kind: 'all' }))}
           onClick={() => onNavigate({ kind: 'all' })}
         >
-          <LayoutGrid className="h-4 w-4 shrink-0" />
-          <span className="flex-1 text-left">全部应用</span>
+          <Monitor className="h-4 w-4 shrink-0" />
+          <span className="flex-1 text-left">Windows 应用</span>
           <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] tabular-nums dark:bg-white/[0.1]">
             {apps.length}
           </span>
@@ -110,7 +110,7 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+      <div className="flex-1 space-y-1 overflow-x-hidden overflow-y-auto pr-0.5">
         {groups.length === 0 ? (
           <button
             type="button"

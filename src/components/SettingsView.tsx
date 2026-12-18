@@ -125,7 +125,7 @@ export function SettingsView({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-5 py-4">
+    <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto px-5 py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[17px] font-semibold tracking-tight">全局设置</h2>
         <div className="flex items-center gap-2">

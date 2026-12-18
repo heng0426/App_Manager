@@ -11,3 +11,6 @@
   - Rust 测试：`npm.cmd run test:rust`
   - 开发调试：`npm.cmd run tauri -- dev`
   - 独立单文件打包：`npm.cmd run tauri -- build --no-bundle`
+- **Liquid Glass 与 Tailwind v4 界面硬约定**：
+  - 所有纵向滚动容器（侧栏、抽屉、主页面列表）必须同时显式声明 `overflow-x-hidden overflow-y-auto`：因为 `overflow-y-auto` 会让 `overflow-x` 隐式变为 `auto`，而 Liquid Glass `<canvas>` 会向四周溢出 `padX`（8–20px），缺少 `overflow-x-hidden` 会导致侧栏或页面可以左右轻微滑动。
+  - 抽屉/弹窗等二级浮层容器必须标记 `data-glass-plane=""` 以隔离液态玻璃融合与折射；使用 Tailwind CSS v4 时，`translate-x-*` 编译为独立属性 `translate:` 而非 `transform:`，切勿搭配 `transition-[transform,...]`，位移过渡统一使用 `transform: translate3d(...)` + `transition: transform ...`，且遮罩层必须使用 `absolute inset-0` 全屏铺满。

@@ -147,7 +147,7 @@ export function BuildLogDrawer({
               </div>
             )}
 
-            <div className="font-mono-code flex-1 overflow-y-auto rounded-2xl border border-black/[0.09] bg-[#0E131F] p-3.5 text-[11.5px] leading-relaxed text-[#D8E1EE] dark:border-white/[0.1]">
+            <div className="font-mono-code flex-1 overflow-x-hidden overflow-y-auto rounded-2xl border border-black/[0.09] bg-[#0E131F] p-3.5 text-[11.5px] leading-relaxed text-[#D8E1EE] dark:border-white/[0.1]">
               {activeTask.logs.map((line, idx) => (
                 <div
                   key={idx}

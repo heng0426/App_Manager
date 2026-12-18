@@ -9,7 +9,7 @@ interface SlideOverDrawerProps {
   children: ReactNode;
 }
 
-const EXIT_MS = 210;
+const EXIT_MS = 240;
 
 export function SlideOverDrawer({
   open,
@@ -59,22 +59,27 @@ export function SlideOverDrawer({
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex justify-end ${visible ? '' : 'pointer-events-none'}`}
+      className={`fixed inset-0 z-40 overflow-hidden ${visible ? '' : 'pointer-events-none'}`}
     >
+      {/* Full-viewport backdrop so closing never reveals a hard vertical seam */}
       <div
         onClick={onClose}
-        className={`flex-1 bg-black/20 backdrop-blur-[2px] transition-opacity ${
-          visible ? 'opacity-100 duration-250 ease-out' : 'opacity-0 duration-200 ease-in'
-        }`}
+        style={{
+          opacity: visible ? 1 : 0,
+          transition: visible ? 'opacity 280ms ease-out' : 'opacity 220ms ease-out',
+        }}
+        className="absolute inset-0 bg-black/22 backdrop-blur-[2px]"
       />
       <aside
         ref={panelRef}
         data-glass-plane=""
-        className={`flex h-full ${widthClassName} flex-col border-l border-black/[0.08] shadow-2xl backdrop-blur-2xl will-change-transform transition-[transform,opacity] dark:border-white/[0.1] ${panelClassName} ${
-          visible
-            ? 'translate-x-0 opacity-100 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
-            : 'translate-x-full opacity-95 duration-200 ease-[cubic-bezier(0.4,0,1,1)]'
-        }`}
+        style={{
+          transform: visible ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
+          transition: visible
+            ? 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1)'
+            : 'transform 220ms cubic-bezier(0.32, 0.72, 0, 1)',
+        }}
+        className={`absolute top-0 right-0 bottom-0 flex ${widthClassName} flex-col overflow-x-hidden border-l border-black/[0.08] shadow-2xl backdrop-blur-2xl will-change-transform dark:border-white/[0.1] ${panelClassName}`}
       >
         {children}
       </aside>
