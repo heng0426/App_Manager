@@ -91,6 +91,8 @@ pub struct ManagedApp {
     pub name: String,
     pub source_kind: AppSourceKind,
     pub repo_dir: Option<String>,
+    #[serde(default)]
+    pub build_dir: Option<String>,
     pub build_output_exe: Option<String>,
     pub deployed_exe: Option<String>,
     #[serde(default)]

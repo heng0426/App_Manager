@@ -1,7 +1,7 @@
 use crate::autostart_mgr::{list_hkcu_run_entries, match_app_autostart, set_app_autostart};
 use crate::discovery::{
     deploy_app_binary, detect_quick_import_candidates, discover_tauri_apps, merge_discovered_apps,
-    resolve_effective_exe_path,
+    resolve_build_dir, resolve_effective_exe_path,
 };
 use crate::git_build::{
     commit_and_optionally_push, current_head_commit, inspect_git_build_info,
@@ -193,6 +193,27 @@ impl AppState {
         let cfg = self.config.read().unwrap().clone();
         save_config(&self.data_dir, &cfg)
     }
+
+    pub fn sync_discovered_apps(&self) -> Result<bool, String> {
+        let (ws_root, deploy_root) = {
+            let cfg = self.config.read().unwrap();
+            (
+                PathBuf::from(&cfg.settings.workspace_root),
+                PathBuf::from(&cfg.settings.deploy_root),
+            )
+        };
+        let discovered = discover_tauri_apps(&ws_root, &deploy_root, &self.heng_doc_root);
+        let changed = {
+            let mut cfg = self.config.write().unwrap();
+            merge_discovered_apps(&mut cfg, discovered)
+        };
+        if changed {
+            self.persist_current_config()?;
+            self.invalidate_git_cache();
+            self.icon_cache.write().unwrap().clear();
+        }
+        Ok(changed)
+    }
 }
 
 fn tray_signature(snapshot: &DashboardSnapshot) -> String {
@@ -243,6 +264,9 @@ pub async fn get_dashboard(
     let handle = app.clone();
     let snap = tokio::task::spawn_blocking(move || {
         let st = handle.state::<AppState>();
+        if do_git {
+            let _ = st.sync_discovered_apps();
+        }
         st.build_snapshot(do_git)
     })
     .await
@@ -265,21 +289,7 @@ pub async fn rescan_workspace(app: AppHandle) -> Result<DashboardSnapshot, Strin
     let handle = app.clone();
     let snap = tokio::task::spawn_blocking(move || -> Result<DashboardSnapshot, String> {
         let st = handle.state::<AppState>();
-        let (ws_root, deploy_root) = {
-            let cfg = st.config.read().unwrap();
-            (
-                PathBuf::from(&cfg.settings.workspace_root),
-                PathBuf::from(&cfg.settings.deploy_root),
-            )
-        };
-        let discovered = discover_tauri_apps(&ws_root, &deploy_root, &st.heng_doc_root);
-        let changed = {
-            let mut cfg = st.config.write().unwrap();
-            merge_discovered_apps(&mut cfg, discovered)
-        };
-        if changed {
-            st.persist_current_config()?;
-        }
+        st.sync_discovered_apps()?;
         st.invalidate_git_cache();
         st.icon_cache.write().unwrap().clear();
         Ok(st.build_snapshot(true))
@@ -322,6 +332,7 @@ pub async fn add_manual_app(
             name: input.name.trim().to_string(),
             source_kind: AppSourceKind::Manual,
             repo_dir: input.repo_dir.filter(|s| !s.trim().is_empty()),
+            build_dir: None,
             build_output_exe: None,
             deployed_exe: None,
             deployed_commit: None,
@@ -756,6 +767,11 @@ pub async fn start_build_and_deploy(
         .filter(|s| Path::new(s).is_dir())
         .ok_or_else(|| format!("{} 未关联有效的本地源码目录", target.name))?;
 
+    let build_dir = resolve_build_dir(&target)
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| repo_dir.clone());
+
     let build_cmd = target
         .build_command
         .clone()
@@ -794,6 +810,7 @@ pub async fn start_build_and_deploy(
             task_id,
             target,
             repo_dir,
+            build_dir,
             build_cmd,
             deploy_root,
             runtime_before.pids,
@@ -813,6 +830,7 @@ async fn run_build_pipeline(
     task_id: String,
     target: ManagedApp,
     repo_dir: String,
+    build_dir: String,
     build_cmd: String,
     deploy_root: PathBuf,
     initial_pids: Vec<u32>,
@@ -863,13 +881,13 @@ async fn run_build_pipeline(
     // 2. Spawn build command and stream stdout + stderr
     emit(
         BuildStage::Building,
-        Some(format!("[Stage 2/4] 执行构建命令: {build_cmd} (cwd: {repo_dir})")),
+        Some(format!("[Stage 2/4] 执行构建命令: {build_cmd} (cwd: {build_dir})")),
         None,
     );
 
     let mut cmd = AsyncCommand::new("cmd");
     cmd.args(["/C", &build_cmd])
-        .current_dir(&repo_dir)
+        .current_dir(&build_dir)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     #[cfg(windows)]

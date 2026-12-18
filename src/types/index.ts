@@ -39,6 +39,7 @@ export interface ManagedApp {
   name: string;
   sourceKind: AppSourceKind;
   repoDir: string | null;
+  buildDir?: string | null;
   buildOutputExe: string | null;
   deployedExe: string | null;
   deployedCommit: string | null;

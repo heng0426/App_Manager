@@ -9,6 +9,30 @@ use std::path::{Path, PathBuf};
 
 const SELF_IDENTIFIER: &str = "com.heng.appmanager";
 
+const SKIPPED_SUBDIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "bin",
+    "obj",
+    "gen",
+    "out",
+    "vendor",
+    "docs",
+    "android",
+    "ios",
+    "venv",
+];
+
+pub fn resolve_build_dir(app: &ManagedApp) -> Option<&Path> {
+    app.build_dir
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| app.repo_dir.as_deref().filter(|s| !s.trim().is_empty()))
+        .map(Path::new)
+}
+
 pub fn resolve_effective_exe_path(app: &ManagedApp) -> Option<String> {
     if let Some(custom) = app.custom_exe.as_deref().filter(|s| !s.trim().is_empty()) {
         return Some(custom.to_string());
@@ -50,28 +74,109 @@ pub fn discover_tauri_apps(
     entries.sort();
 
     let mut discovered = Vec::new();
-    for (idx, repo_dir) in entries.into_iter().enumerate() {
-        let Some(folder_name) = repo_dir.file_name().and_then(|n| n.to_str()) else {
+    let mut order = 0i32;
+    for entry_dir in entries {
+        let Some(folder_name) = entry_dir.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
         if folder_name.eq_ignore_ascii_case("App_Manager") || folder_name.starts_with('.') {
             continue;
         }
-        let tauri_conf_path = repo_dir.join("src-tauri").join("tauri.conf.json");
-        if !tauri_conf_path.is_file() {
+        let direct_conf = entry_dir.join("src-tauri").join("tauri.conf.json");
+        if direct_conf.is_file() {
+            let app_id = format!("tauri:{folder_name}");
+            if let Some(app) = parse_tauri_project(
+                &entry_dir,
+                &entry_dir,
+                folder_name,
+                &app_id,
+                &direct_conf,
+                deploy_root,
+                &heng_subdirs,
+                order,
+            ) {
+                discovered.push(app);
+                order += 1;
+            }
             continue;
         }
-        let Some(app) = parse_tauri_project(
-            &repo_dir,
-            folder_name,
-            &tauri_conf_path,
-            deploy_root,
-            &heng_subdirs,
-            idx as i32,
-        ) else {
-            continue;
-        };
-        discovered.push(app);
+
+        // Also inspect 2nd-level subdirectories for monorepos (e.g. `Muse_Helm/windows/src-tauri`)
+        // or standalone nested Tauri repositories inside a grouping folder.
+        let mut nested_hits: Vec<(String, PathBuf, PathBuf, bool)> = Vec::new();
+        let mut subdirs: Vec<PathBuf> = fs::read_dir(&entry_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        subdirs.sort();
+
+        for sub_dir in subdirs {
+            let Some(sub_name) = sub_dir.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if sub_name.starts_with('.')
+                || SKIPPED_SUBDIRS
+                    .iter()
+                    .any(|skip| sub_name.eq_ignore_ascii_case(skip))
+            {
+                continue;
+            }
+            let sub_conf = sub_dir.join("src-tauri").join("tauri.conf.json");
+            if sub_conf.is_file() {
+                let is_standalone_repo = sub_dir.join(".git").exists();
+                nested_hits.push((sub_name.to_string(), sub_dir, sub_conf, is_standalone_repo));
+            }
+        }
+
+        let monorepo_sub_count = nested_hits
+            .iter()
+            .filter(|(_, _, _, is_standalone)| !*is_standalone)
+            .count();
+
+        for (sub_name, sub_dir, sub_conf, is_standalone_repo) in nested_hits {
+            if is_standalone_repo {
+                if sub_name.eq_ignore_ascii_case("App_Manager") {
+                    continue;
+                }
+                let app_id = format!("tauri:{sub_name}");
+                if let Some(app) = parse_tauri_project(
+                    &sub_dir,
+                    &sub_dir,
+                    &sub_name,
+                    &app_id,
+                    &sub_conf,
+                    deploy_root,
+                    &heng_subdirs,
+                    order,
+                ) {
+                    discovered.push(app);
+                    order += 1;
+                }
+            } else {
+                let app_id = if monorepo_sub_count > 1 {
+                    format!("tauri:{folder_name}/{sub_name}")
+                } else {
+                    format!("tauri:{folder_name}")
+                };
+                if let Some(app) = parse_tauri_project(
+                    &entry_dir,
+                    &sub_dir,
+                    folder_name,
+                    &app_id,
+                    &sub_conf,
+                    deploy_root,
+                    &heng_subdirs,
+                    order,
+                ) {
+                    discovered.push(app);
+                    order += 1;
+                }
+            }
+        }
     }
 
     discovered
@@ -91,9 +196,12 @@ fn list_subdir_names(root: &Path) -> Vec<String> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_tauri_project(
     repo_dir: &Path,
+    project_dir: &Path,
     folder_name: &str,
+    app_id: &str,
     tauri_conf_path: &Path,
     deploy_root: &Path,
     heng_subdirs: &[String],
@@ -119,7 +227,7 @@ fn parse_tauri_project(
         .unwrap_or(folder_name)
         .to_string();
 
-    let src_tauri_dir = repo_dir.join("src-tauri");
+    let src_tauri_dir = project_dir.join("src-tauri");
     let source_icon_path = resolve_source_icon(&src_tauri_dir, &conf_json);
 
     let cargo_toml_path = src_tauri_dir.join("Cargo.toml");
@@ -131,7 +239,7 @@ fn parse_tauri_project(
         format!("{bin_name}.exe")
     };
 
-    let target_dir = parse_cargo_target_dir(repo_dir);
+    let target_dir = parse_cargo_target_dir(project_dir, repo_dir);
     let build_output_exe = target_dir.join("release").join(&exe_filename);
 
     let deployed_exe = if !deploy_root.as_os_str().is_empty() {
@@ -146,8 +254,9 @@ fn parse_tauri_project(
         None
     };
 
-    let build_command = detect_build_command(repo_dir);
+    let build_command = detect_build_command(project_dir);
     let heng_doc_dir_name = match_heng_doc_dir(folder_name, &product_name, heng_subdirs);
+    let build_dir = (project_dir != repo_dir).then(|| project_dir.to_string_lossy().to_string());
 
     let slug = normalize_slug(folder_name);
     let has_tray_feature = cargo_raw.contains("tray-icon");
@@ -172,10 +281,11 @@ fn parse_tauri_project(
     };
 
     Some(ManagedApp {
-        id: format!("tauri:{folder_name}"),
+        id: app_id.to_string(),
         name: product_name,
         source_kind: AppSourceKind::DiscoveredTauri,
         repo_dir: Some(repo_dir.to_string_lossy().to_string()),
+        build_dir,
         build_output_exe: Some(build_output_exe.to_string_lossy().to_string()),
         deployed_exe,
         deployed_commit: None,
@@ -256,12 +366,16 @@ pub fn parse_cargo_bin_name(cargo_toml_content: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-pub fn parse_cargo_target_dir(repo_dir: &Path) -> PathBuf {
-    let candidates = [
-        repo_dir.join(".cargo").join("config.toml"),
-        repo_dir.join("src-tauri").join(".cargo").join("config.toml"),
+pub fn parse_cargo_target_dir(project_dir: &Path, repo_dir: &Path) -> PathBuf {
+    let src_tauri_dir = project_dir.join("src-tauri");
+    let mut candidates = vec![
+        (project_dir.to_path_buf(), project_dir.join(".cargo").join("config.toml")),
+        (src_tauri_dir.clone(), src_tauri_dir.join(".cargo").join("config.toml")),
     ];
-    for path in candidates {
+    if repo_dir != project_dir {
+        candidates.push((repo_dir.to_path_buf(), repo_dir.join(".cargo").join("config.toml")));
+    }
+    for (base_dir, path) in candidates {
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(parsed) = toml::from_str::<toml::Value>(&raw) {
                 if let Some(td) = parsed
@@ -273,13 +387,13 @@ pub fn parse_cargo_target_dir(repo_dir: &Path) -> PathBuf {
                     return if p.is_absolute() {
                         p
                     } else {
-                        repo_dir.join(p)
+                        base_dir.join(p)
                     };
                 }
             }
         }
     }
-    repo_dir.join("src-tauri").join("target")
+    src_tauri_dir.join("target")
 }
 
 pub fn detect_build_command(repo_dir: &Path) -> String {
@@ -330,6 +444,10 @@ pub fn merge_discovered_apps(config: &mut AppConfig, discovered: Vec<ManagedApp>
             let existing = &mut config.apps[idx];
             if existing.repo_dir != fresh.repo_dir {
                 existing.repo_dir = fresh.repo_dir;
+                changed = true;
+            }
+            if existing.build_dir != fresh.build_dir {
+                existing.build_dir = fresh.build_dir;
                 changed = true;
             }
             if existing.build_output_exe != fresh.build_output_exe {
@@ -616,5 +734,76 @@ name = "package-manager"
         assert!(gr.tray_resident);
         assert_eq!(gr.silent_args, vec!["--minimized".to_string()]);
         assert_eq!(gr.probe.kind, ProbeKind::GlaRelayDynamic);
+
+        if ws.join("Muse_Helm").join("windows").join("src-tauri").join("tauri.conf.json").is_file() {
+            let mh = found.iter().find(|a| a.id == "tauri:Muse_Helm").unwrap();
+            assert_eq!(mh.repo_dir.as_deref(), Some(r"E:\Code\GitHub\Muse_Helm"));
+            assert_eq!(mh.build_dir.as_deref(), Some(r"E:\Code\GitHub\Muse_Helm\windows"));
+            assert!(mh.deployed_exe.as_deref().unwrap().ends_with(r"Muse_Helm\Muse_Helm.exe"));
+            assert!(mh.build_output_exe.as_deref().unwrap().ends_with("Muse_Helm.exe"));
+            assert!(mh.tray_resident);
+        }
+    }
+
+    #[test]
+    fn discovers_nested_monorepo_and_standalone_grouped_tauri_apps() {
+        let root = tempdir().unwrap();
+        let deploy = tempdir().unwrap();
+        let heng_doc = tempdir().unwrap();
+        fs::create_dir_all(heng_doc.path().join("MultiPlatform")).unwrap();
+
+        // 1) Monorepo with Tauri under `windows/` and `.git` at root
+        let mono = root.path().join("MultiPlatform");
+        fs::create_dir_all(mono.join(".git")).unwrap();
+        fs::create_dir_all(mono.join("android")).unwrap();
+        fs::create_dir_all(mono.join("windows").join("src-tauri").join(".cargo")).unwrap();
+        fs::write(
+            mono.join("windows").join("src-tauri").join("tauri.conf.json"),
+            r#"{"productName":"MultiPlatform","identifier":"com.heng.multiplatform"}"#,
+        )
+        .unwrap();
+        fs::write(
+            mono.join("windows").join("src-tauri").join("Cargo.toml"),
+            "[package]\nname = \"multi_platform\"\ndefault-run = \"MultiPlatform\"\n[dependencies]\ntauri = { version = \"2\", features = [\"tray-icon\"] }\n",
+        )
+        .unwrap();
+        fs::write(
+            mono.join("windows").join("src-tauri").join(".cargo").join("config.toml"),
+            "[build]\ntarget-dir = \"D:/Develop/Build/cargo-target/multi_platform\"\n",
+        )
+        .unwrap();
+
+        // 2) Grouping folder with a standalone nested git repo
+        let grouped = root.path().join("experiments").join("SideTool");
+        fs::create_dir_all(grouped.join(".git")).unwrap();
+        fs::create_dir_all(grouped.join("src-tauri")).unwrap();
+        fs::write(
+            grouped.join("src-tauri").join("tauri.conf.json"),
+            r#"{"productName":"Side Tool","identifier":"com.heng.sidetool"}"#,
+        )
+        .unwrap();
+        fs::write(
+            grouped.join("src-tauri").join("Cargo.toml"),
+            "[package]\nname = \"side-tool\"\n",
+        )
+        .unwrap();
+
+        let found = discover_tauri_apps(root.path(), deploy.path(), heng_doc.path());
+        assert_eq!(found.len(), 2);
+
+        let mp = found.iter().find(|a| a.id == "tauri:MultiPlatform").unwrap();
+        assert_eq!(mp.repo_dir.as_deref(), Some(mono.to_string_lossy().as_ref()));
+        assert_eq!(
+            mp.build_dir.as_deref(),
+            Some(mono.join("windows").to_string_lossy().as_ref())
+        );
+        assert_eq!(mp.heng_doc_dir_name.as_deref(), Some("MultiPlatform"));
+        assert!(mp.deployed_exe.as_deref().unwrap().ends_with("MultiPlatform.exe"));
+        assert!(mp.build_output_exe.as_deref().unwrap().ends_with("MultiPlatform.exe"));
+        assert!(mp.tray_resident);
+
+        let st = found.iter().find(|a| a.id == "tauri:SideTool").unwrap();
+        assert_eq!(st.repo_dir.as_deref(), Some(grouped.to_string_lossy().as_ref()));
+        assert_eq!(st.build_dir, None);
     }
 }
