@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Bug,
+  CheckCircle2,
   Download,
   Eraser,
   ExternalLink,
@@ -28,6 +29,7 @@ interface AndroidContextMenuProps {
   onClose: () => void;
   onBuildAndInstall: (appId: string) => void;
   onBuildOnly: (appId: string) => void;
+  onMarkUpToDate: (appId: string) => void;
   onInstallExisting: (appId: string) => void;
   onLaunch: (appId: string) => void;
   onForceStop: (appId: string) => void;
@@ -47,6 +49,7 @@ export function AndroidContextMenu({
   onClose,
   onBuildAndInstall,
   onBuildOnly,
+  onMarkUpToDate,
   onInstallExisting,
   onLaunch,
   onForceStop,
@@ -149,6 +152,17 @@ export function AndroidContextMenu({
             <Hammer className="h-3.5 w-3.5" />
             <span>仅编译并归档 APK</span>
           </button>
+          {gitBuild.hasRepo && gitBuild.syncState === 'buildBehind' && (
+            <button
+              type="button"
+              disabled={item.isBuilding}
+              className={rowCls}
+              onClick={() => act(() => onMarkUpToDate(app.id))}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>标记为最新</span>
+            </button>
+          )}
         </>
       )}
 

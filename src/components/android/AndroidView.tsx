@@ -231,6 +231,20 @@ export function AndroidView({
     }
   };
 
+  const handleMarkUpToDate = async (appId: string) => {
+    setBusyAppId(appId);
+    try {
+      const next = await api.markAndroidAppUpToDate(appId);
+      setSnap(next);
+      const name = next.apps.find((a) => a.app.id === appId)?.app.name ?? '应用';
+      onNotify('success', `已将 ${name} 标记为最新`);
+    } catch (e) {
+      onNotify('error', String(e));
+    } finally {
+      setBusyAppId(null);
+    }
+  };
+
   const handleInstallExisting = async (appId: string, forceReinstall = false) => {
     const serial = requireOnlineSerial();
     if (!serial) return;
@@ -583,6 +597,7 @@ export function AndroidView({
         onClose={() => setContextMenu(null)}
         onBuildAndInstall={(id) => void handleBuild(id, true)}
         onBuildOnly={(id) => void handleBuild(id, false)}
+        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onInstallExisting={(id) => void handleInstallExisting(id, false)}
         onLaunch={(id) => void handleLaunch(id)}
         onForceStop={(id) => void handleForceStop(id)}
@@ -602,6 +617,7 @@ export function AndroidView({
         onClose={() => setSelectedAppId(null)}
         onBuildAndInstall={(id) => void handleBuild(id, true)}
         onBuildOnly={(id) => void handleBuild(id, false)}
+        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onInstallExisting={(id) => void handleInstallExisting(id, false)}
         onLaunch={(id) => void handleLaunch(id)}
         onForceStop={(id) => void handleForceStop(id)}

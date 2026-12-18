@@ -53,6 +53,7 @@ export const api = {
     invoke<BatchActionReport>('close_apps_batch', { appIds }),
 
   deployAppNow: (appId: string) => invoke<DashboardSnapshot>('deploy_app_now', { appId }),
+  markAppUpToDate: (appId: string) => invoke<DashboardSnapshot>('mark_app_up_to_date', { appId }),
   deployAllBuilt: () => invoke<BatchActionReport>('deploy_all_built'),
   startBuildAndDeploy: (appId: string) =>
     invoke<BuildTaskSummary>('start_build_and_deploy', { appId }),
@@ -125,6 +126,8 @@ export const api = {
     invoke<AndroidDashboardSnapshot>('remove_android_app', { appId }),
   reorderAndroidApps: (appIds: string[]) =>
     invoke<AndroidDashboardSnapshot>('reorder_android_apps', { appIds }),
+  markAndroidAppUpToDate: (appId: string) =>
+    invoke<AndroidDashboardSnapshot>('mark_android_app_up_to_date', { appId }),
   startAndroidBuild: (appId: string, installAfter: boolean, deviceSerial?: string | null) =>
     invoke<BuildTaskSummary>('start_android_build', {
       appId,

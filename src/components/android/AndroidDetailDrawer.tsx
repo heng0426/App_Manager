@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Bug,
+  CheckCircle2,
   Download,
   Eraser,
   ExternalLink,
@@ -37,6 +38,7 @@ interface AndroidDetailDrawerProps {
   onClose: () => void;
   onBuildAndInstall: (appId: string) => void;
   onBuildOnly: (appId: string) => void;
+  onMarkUpToDate: (appId: string) => void;
   onInstallExisting: (appId: string) => void;
   onLaunch: (appId: string) => void;
   onForceStop: (appId: string) => void;
@@ -56,6 +58,7 @@ export function AndroidDetailDrawer({
   onClose,
   onBuildAndInstall,
   onBuildOnly,
+  onMarkUpToDate,
   onInstallExisting,
   onLaunch,
   onForceStop,
@@ -195,6 +198,18 @@ export function AndroidDetailDrawer({
                 className="px-3!"
               >
                 仅编译
+              </GlassButton>
+            )}
+            {gitBuild.hasRepo && gitBuild.syncState === 'buildBehind' && (
+              <GlassButton
+                size="sm"
+                disabled={isBuilding}
+                onClick={() => onMarkUpToDate(app.id)}
+                icon={<CheckCircle2 />}
+                iconPosition="start"
+                className="px-3!"
+              >
+                标记为最新
               </GlassButton>
             )}
             {hasOnlineDevice && installed && (

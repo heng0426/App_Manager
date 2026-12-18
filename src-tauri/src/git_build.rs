@@ -250,6 +250,16 @@ pub fn current_head_commit(repo_dir: &Path) -> Option<String> {
     run_git(repo_dir, &["rev-parse", "HEAD"])
 }
 
+pub fn resolve_clean_head_for_mark(repo_dir: &Path) -> Result<String, String> {
+    let status = inspect_git_repo_status(repo_dir)?;
+    if !status.files.is_empty() {
+        return Err("工作区存在未提交改动，请先提交后再标记为最新".to_string());
+    }
+    current_head_commit(repo_dir)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "无法读取当前 Git 提交".to_string())
+}
+
 fn max_mtime_in_path(path: &Path, latest: &mut Option<i64>) {
     if !path.exists() {
         return;
@@ -727,5 +737,24 @@ mod tests {
             assert!(mh_info.branch.is_some());
             assert!(mh_info.version.is_some());
         }
+    }
+
+    #[test]
+    fn resolve_clean_head_rejects_dirty_and_accepts_clean_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(run_git_raw(root, &["init"]).is_ok());
+        assert!(run_git_raw(root, &["config", "user.email", "test@example.com"]).is_ok());
+        assert!(run_git_raw(root, &["config", "user.name", "Tester"]).is_ok());
+        fs::write(root.join("hello.txt"), "v1").unwrap();
+        assert!(run_git_raw(root, &["add", "-A"]).is_ok());
+        assert!(run_git_raw(root, &["commit", "-m", "init"]).is_ok());
+
+        let clean_head = resolve_clean_head_for_mark(root).unwrap();
+        assert!(!clean_head.is_empty());
+
+        fs::write(root.join("hello.txt"), "v2").unwrap();
+        let err = resolve_clean_head_for_mark(root).unwrap_err();
+        assert!(err.contains("未提交改动"));
     }
 }

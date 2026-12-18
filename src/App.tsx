@@ -304,6 +304,23 @@ export default function App() {
     [applySnapshot, notify],
   );
 
+  const handleMarkUpToDate = useCallback(
+    async (appId: string) => {
+      setBusyAppId(appId);
+      try {
+        const snap = await api.markAppUpToDate(appId);
+        applySnapshot(snap);
+        const appName = snap.apps.find((a) => a.app.id === appId)?.app.name ?? '应用';
+        notify('success', `已将 ${appName} 标记为最新`);
+      } catch (e) {
+        notify('error', String(e));
+      } finally {
+        setBusyAppId(null);
+      }
+    },
+    [applySnapshot, notify],
+  );
+
   const handleDeployAllBuilt = useCallback(async () => {
     try {
       const report = await api.deployAllBuilt();
@@ -671,6 +688,7 @@ export default function App() {
         onCloseApp={(id) => void handleCloseApp(id)}
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
+        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
         onOpenGitCommit={(item) =>
           setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
@@ -690,6 +708,7 @@ export default function App() {
         onCloseApp={(id) => void handleCloseApp(id)}
         onForceKill={(id) => void handleForceKill(id)}
         onDeployNow={(id) => void handleDeployNow(id)}
+        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
         onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
         onOpenGitCommit={(item) =>
           setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
