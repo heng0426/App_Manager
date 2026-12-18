@@ -22,7 +22,7 @@ use crate::tray::{init_tray, show_main_window};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -162,6 +162,8 @@ pub fn run() {
             let poll_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 let mut tick_count: u64 = 0;
+                let mut last_workspace_scan = Instant::now();
+                let mut was_visible = !start_minimized;
                 loop {
                     let visible = poll_handle
                         .get_webview_window("main")
@@ -174,6 +176,26 @@ pub fn run() {
                     };
                     tokio::time::sleep(delay).await;
                     tick_count = tick_count.wrapping_add(1);
+
+                    // Auto-discover newly created Tauri projects while running:
+                    // every ~15s while visible, ~60s in tray, or immediately upon waking from tray (>=5s since last scan).
+                    let elapsed = last_workspace_scan.elapsed();
+                    let should_scan_workspace = (visible && elapsed >= Duration::from_secs(15))
+                        || (!was_visible && visible && elapsed >= Duration::from_secs(5))
+                        || (!visible && elapsed >= Duration::from_secs(60));
+                    was_visible = visible;
+
+                    if should_scan_workspace {
+                        last_workspace_scan = Instant::now();
+                        let scan_handle = poll_handle.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            if let Some(st) = scan_handle.try_state::<AppState>() {
+                                let _ = st.sync_discovered_apps();
+                            }
+                        })
+                        .await;
+                    }
+
                     // Refresh Git/mtime cache roughly every ~30s while visible so external commits show up automatically.
                     if visible && tick_count % 20 == 0 {
                         if let Some(st) = poll_handle.try_state::<AppState>() {

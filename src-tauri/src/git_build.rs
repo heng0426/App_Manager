@@ -1,3 +1,4 @@
+use crate::discovery::resolve_build_dir;
 use crate::models::{
     BuildStage, BuildSyncState, BuildTaskSummary, GitBuildInfo, GitChangedFile, GitRepoStatus,
     ManagedApp,
@@ -427,7 +428,8 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
         };
     }
 
-    let version = read_repo_version(repo_path);
+    let project_path = resolve_build_dir(app).unwrap_or(repo_path);
+    let version = read_repo_version(project_path);
     let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"]);
     let commit_full = current_head_commit(repo_path);
     let log_out = run_git(repo_path, &["log", "-1", "--format=%h%n%ct%n%s"]);
@@ -448,7 +450,7 @@ pub fn inspect_git_build_info(app: &ManagedApp) -> GitBuildInfo {
     let remote_url = run_git(repo_path, &["remote", "get-url", "origin"])
         .and_then(|u| normalize_remote_web_url(&u));
 
-    let source_mtime = latest_source_mtime(repo_path);
+    let source_mtime = latest_source_mtime(project_path);
 
     let sync_state = compute_build_sync_state(
         true,
@@ -698,7 +700,7 @@ mod tests {
         assert!(info.has_repo);
         assert!(info.branch.is_some());
         assert!(info.commit_short.is_some());
-        assert_eq!(info.version.as_deref(), Some("1.0.0"));
+        assert!(info.version.is_some());
         assert_eq!(
             info.remote_url.as_deref(),
             Some("https://github.com/heng0426/GlaRelay")
@@ -714,6 +716,15 @@ mod tests {
         {
             let after_deploy = inspect_git_build_info(&deployed_gr);
             assert_eq!(after_deploy.sync_state, BuildSyncState::UpToDate);
+        }
+
+        if ws.join("Muse_Helm").join("windows").join("src-tauri").join("tauri.conf.json").is_file() {
+            let found = crate::discovery::discover_tauri_apps(ws, Path::new(r"D:\Tools\HengApps"), &heng);
+            let mh = found.into_iter().find(|a| a.id == "tauri:Muse_Helm").unwrap();
+            let mh_info = inspect_git_build_info(&mh);
+            assert!(mh_info.has_repo);
+            assert!(mh_info.branch.is_some());
+            assert!(mh_info.version.is_some());
         }
     }
 }

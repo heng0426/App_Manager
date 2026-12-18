@@ -539,6 +539,7 @@ mod tests {
             name: "GlaRelay".into(),
             source_kind: AppSourceKind::DiscoveredTauri,
             repo_dir: None,
+            build_dir: None,
             build_output_exe: None,
             deployed_exe: None,
             deployed_commit: None,
