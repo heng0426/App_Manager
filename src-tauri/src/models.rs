@@ -1,3 +1,5 @@
+use crate::app_update::UpdateConfig;
+use crate::proxy::ProxyConfig;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -187,6 +189,10 @@ pub struct AppSettings {
     pub view_mode: String,
     #[serde(default)]
     pub android: AndroidSettings,
+    #[serde(default)]
+    pub proxy: ProxyConfig,
+    #[serde(default)]
+    pub update: UpdateConfig,
 }
 
 fn default_hotkey() -> String {
@@ -208,6 +214,8 @@ impl Default for AppSettings {
             autostart_enabled: false,
             view_mode: default_view_mode(),
             android: AndroidSettings::default(),
+            proxy: ProxyConfig::default(),
+            update: UpdateConfig::default(),
         }
     }
 }

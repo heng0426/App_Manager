@@ -17,6 +17,7 @@ interface SidebarProps {
   apps: ManagedAppView[];
   androidAppCount: number;
   groups: AppGroup[];
+  hasUpdateBadge?: boolean;
   onCreateGroup: () => void;
   onLaunchGroup: (groupId: string) => void;
   onCloseGroup: (groupId: string) => void;
@@ -28,6 +29,7 @@ export function Sidebar({
   apps,
   androidAppCount,
   groups,
+  hasUpdateBadge = false,
   onCreateGroup,
   onLaunchGroup,
   onCloseGroup,
@@ -208,6 +210,7 @@ export function Sidebar({
         >
           <Settings className="h-4 w-4 shrink-0" />
           <span className="flex-1 text-left">设置</span>
+          {hasUpdateBadge && <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
         </button>
       </div>
     </aside>

@@ -2,6 +2,8 @@ use crate::android_discovery::{
     compute_default_archive_apk_path, discover_android_apps, merge_discovered_android_apps,
     resolve_android_toolchain,
 };
+use crate::app_update::AppUpdateManager;
+use crate::proxy::{self, ProxyMode};
 use crate::autostart_mgr::{list_hkcu_run_entries, match_app_autostart, set_app_autostart};
 use crate::discovery::{
     deploy_app_binary, detect_quick_import_candidates, discover_tauri_apps, merge_discovered_apps,
@@ -60,6 +62,7 @@ pub struct AppState {
     pub builds: Arc<BuildRegistry>,
     pub last_tray_sig: Mutex<String>,
     pub android_selection_seq: AtomicU64,
+    pub app_update: Arc<AppUpdateManager>,
 }
 
 impl AppState {
@@ -68,7 +71,9 @@ impl AppState {
         data_dir: PathBuf,
         heng_doc_root: PathBuf,
         minimize_on_close: Arc<AtomicBool>,
+        post_update_notice: Option<String>,
     ) -> Self {
+        let last_checked = config.settings.update.last_checked_at;
         Self {
             config: RwLock::new(config),
             data_dir,
@@ -82,6 +87,7 @@ impl AppState {
             builds: Arc::new(BuildRegistry::default()),
             last_tray_sig: Mutex::new(String::new()),
             android_selection_seq: AtomicU64::new(0),
+            app_update: Arc::new(AppUpdateManager::new(last_checked, post_update_notice)),
         }
     }
 
@@ -1319,8 +1325,17 @@ pub async fn toggle_app_autostart(
 #[tauri::command]
 pub async fn update_settings(
     app: AppHandle,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<DashboardSnapshot, String> {
+    if settings.proxy.mode == ProxyMode::Custom {
+        let trimmed = settings.proxy.url.trim().to_string();
+        if trimmed.is_empty() {
+            return Err("请输入代理地址，或切换为系统代理 / 直连".to_string());
+        }
+        settings.proxy.url = proxy::validate_proxy_url(&trimmed)?;
+    } else {
+        settings.proxy.url = settings.proxy.url.trim().to_string();
+    }
     let (ws_changed, deploy_changed, hotkey_changed, autostart_changed) = {
         let state = app.state::<AppState>();
         let mut cfg = state.config.write().unwrap();
@@ -1331,6 +1346,9 @@ pub async fn update_settings(
         let hotkey_changed = cfg.settings.global_hotkey != settings.global_hotkey;
         let autostart_changed = cfg.settings.autostart_enabled != settings.autostart_enabled;
 
+        // Preserve backend-managed update metadata (skippedVersion / lastCheckedAt)
+        settings.update.skipped_version = cfg.settings.update.skipped_version.clone();
+        settings.update.last_checked_at = cfg.settings.update.last_checked_at;
         cfg.settings = settings.clone();
         (ws_changed, deploy_changed, hotkey_changed, autostart_changed)
     };

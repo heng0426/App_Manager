@@ -10,6 +10,7 @@ import type {
   AndroidLogcatSnapshot,
   AppGroup,
   AppSettings,
+  AppUpdateStatus,
   BackupExportResult,
   BackupInspectResult,
   BatchActionReport,
@@ -197,6 +198,22 @@ export const api = {
     listen<BuildLogEvent>(EVENT_BUILD_LOG, (e) => cb(e.payload)),
   onAndroidUpdated: (cb: (snap: AndroidDashboardSnapshot) => void): Promise<UnlistenFn> =>
     listen<AndroidDashboardSnapshot>(EVENT_ANDROID_UPDATED, (e) => cb(e.payload)),
+
+  detectSystemProxy: () => invoke<string | null>('detect_system_proxy'),
+  getAppUpdateState: () => invoke<AppUpdateStatus>('get_app_update_state'),
+  consumePostUpdateNotice: () => invoke<string | null>('consume_post_update_notice'),
+  checkAppUpdate: () => invoke<AppUpdateStatus>('check_app_update'),
+  startAppUpdateDownload: () => invoke<void>('start_app_update_download'),
+  cancelAppUpdate: () => invoke<AppUpdateStatus>('cancel_app_update'),
+  applyAppUpdate: () => invoke<void>('apply_app_update'),
+  skipAppUpdateVersion: (version: string) =>
+    invoke<AppUpdateStatus>('skip_app_update_version', { version }),
+  exportStagedWindowsUpdate: () => invoke<string>('export_staged_windows_update'),
+  saveUpdateSettings: (autoCheck: boolean) =>
+    invoke<void>('save_update_settings', { autoCheck }),
+  relaunchAsAdmin: () => invoke<void>('relaunch_as_admin'),
+  onAppUpdateState: (cb: (status: AppUpdateStatus) => void): Promise<UnlistenFn> =>
+    listen<AppUpdateStatus>('app-update-state', (e) => cb(e.payload)),
 };
 
 export async function pickApkFile(): Promise<string | null> {

@@ -75,6 +75,56 @@ export interface AndroidSettings {
   recentWifiEndpoints: string[];
 }
 
+export type ProxyMode = 'system' | 'custom' | 'direct';
+
+export interface ProxyConfig {
+  mode: ProxyMode;
+  url: string;
+}
+
+export interface UpdateConfig {
+  autoCheck: boolean;
+  skippedVersion: string;
+  lastCheckedAt: number;
+}
+
+export type AppUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready_to_install'
+  | 'installing'
+  | 'error';
+
+export interface WindowsUpdateInfo {
+  version: string;
+  fileName: string;
+  sha256: string;
+  sizeBytes: number;
+}
+
+export interface AppUpdateStatus {
+  phase: AppUpdatePhase;
+  currentVersion: string;
+  latestWindows: WindowsUpdateInfo | null;
+  changelog: string[];
+  publishedAt: string | null;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  percent: number;
+  stagedReady: boolean;
+  canSelfReplace: boolean;
+  selfReplaceBlockReason: string | null;
+  lastCheckedAt: number;
+  error: string | null;
+  skipped: boolean;
+  postUpdateNotice: string | null;
+}
+
 export interface AppSettings {
   workspaceRoot: string;
   deployRoot: string;
@@ -84,6 +134,8 @@ export interface AppSettings {
   autostartEnabled: boolean;
   viewMode: 'grid' | 'list';
   android: AndroidSettings;
+  proxy?: ProxyConfig;
+  update?: UpdateConfig;
 }
 
 export interface RuntimeInfo {
