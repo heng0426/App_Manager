@@ -11,6 +11,7 @@ import { SettingsView } from '@/components/SettingsView';
 import { Sidebar } from '@/components/Sidebar';
 import { TitleBar } from '@/components/TitleBar';
 import { AddAppDialog } from '@/components/dialogs/AddAppDialog';
+import { AppUpdateDialog } from '@/components/dialogs/AppUpdateDialog';
 import { GitCommitDialog } from '@/components/dialogs/GitCommitDialog';
 import { GroupDialog } from '@/components/dialogs/GroupDialog';
 import { RestoreDialog } from '@/components/dialogs/RestoreDialog';
@@ -31,6 +32,7 @@ import type {
   AndroidDashboardSnapshot,
   AppGroup,
   AppSettings,
+  AppUpdateStatus,
   BackupInspectResult,
   DashboardSnapshot,
   GitCommitResult,
@@ -68,6 +70,8 @@ export default function App() {
   const [gitCommitTarget, setGitCommitTarget] = useState<GitCommitTarget | null>(null);
   const [forceKillPrompt, setForceKillPrompt] = useState<ManagedAppView | null>(null);
   const [removePrompt, setRemovePrompt] = useState<ManagedAppView | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const lastForceKillRef = useRef<ManagedAppView | null>(null);
   const lastRemoveRef = useRef<ManagedAppView | null>(null);
   if (forceKillPrompt) lastForceKillRef.current = forceKillPrompt;
@@ -137,6 +141,21 @@ export default function App() {
     let unlistenDash: (() => void) | undefined;
     let unlistenAndroid: (() => void) | undefined;
     let unlistenBuild: (() => void) | undefined;
+    let unlistenUpdate: (() => void) | undefined;
+
+    void api
+      .getAppUpdateState()
+      .then((st) => setUpdateStatus(st))
+      .catch(() => {});
+    void api
+      .consumePostUpdateNotice()
+      .then((notice) => {
+        if (notice) notify('success', notice);
+      })
+      .catch(() => {});
+    void api.onAppUpdateState((st) => setUpdateStatus(st)).then((fn) => {
+      unlistenUpdate = fn;
+    });
 
     void api.onDashboardUpdated((next) => applySnapshot(next)).then((fn) => {
       unlistenDash = fn;
@@ -171,8 +190,9 @@ export default function App() {
       unlistenDash?.();
       unlistenAndroid?.();
       unlistenBuild?.();
+      unlistenUpdate?.();
     };
-  }, [applySnapshot, loadDashboard]);
+  }, [applySnapshot, loadDashboard, notify]);
 
   const apps = snapshot?.apps ?? [];
   const androidApps = androidSnapshot?.apps ?? [];
@@ -689,6 +709,10 @@ export default function App() {
           apps={apps}
           androidAppCount={androidSnapshot ? androidSnapshot.apps.length : (snapshot?.androidAppCount ?? 0)}
           groups={groups}
+          hasUpdateBadge={Boolean(
+            updateStatus?.latestWindows &&
+              (!updateStatus.skipped || updateStatus.phase === 'ready_to_install'),
+          )}
           onCreateGroup={() => setGroupDialog({ open: true, editing: null })}
           onLaunchGroup={(id) => void handleLaunchGroup(id)}
           onCloseGroup={(id) => void handleCloseGroup(id)}
@@ -726,13 +750,53 @@ export default function App() {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
-              appVersion={snapshot.appVersion || '1.0.0'}
+              appVersion={snapshot.appVersion || '1.5.0'}
               settings={snapshot.settings}
               androidToolchain={snapshot.androidToolchain}
               hotkeyConflict={snapshot.hotkeyConflict}
               selfDataDir={snapshot.selfDataDir}
               isDark={isDark}
+              updateStatus={updateStatus}
               onSaveSettings={handleSaveSettings}
+              onCheckUpdate={async () => {
+                try {
+                  const st = await api.checkAppUpdate();
+                  setUpdateStatus(st);
+                  if (st.phase === 'available' || st.phase === 'ready_to_install') {
+                    setUpdateDialogOpen(true);
+                  } else if (st.phase === 'up_to_date') {
+                    notify('info', `当前已是最新版本 V${st.currentVersion}`);
+                  } else if (st.phase === 'error') {
+                    notify('error', st.error ?? '检查更新失败');
+                  }
+                } catch (e) {
+                  notify('error', String(e));
+                }
+              }}
+              onOpenUpdateDialog={() => setUpdateDialogOpen(true)}
+              onSaveUpdateSettings={async (autoCheck) => {
+                try {
+                  await api.saveUpdateSettings(autoCheck);
+                  setSnapshot((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            update: {
+                              autoCheck,
+                              skippedVersion: prev.settings.update?.skippedVersion ?? '',
+                              lastCheckedAt: prev.settings.update?.lastCheckedAt ?? 0,
+                            },
+                          },
+                        }
+                      : prev,
+                  );
+                } catch (e) {
+                  notify('error', String(e));
+                }
+              }}
+              onNotify={notify}
               onRescan={async () => {
                 const snap = await api.rescanWorkspace();
                 applySnapshot(snap);
@@ -950,6 +1014,70 @@ export default function App() {
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
+
+      <AppUpdateDialog
+        open={updateDialogOpen}
+        status={updateStatus}
+        onOpenChange={setUpdateDialogOpen}
+        onStartDownload={async () => {
+          try {
+            await api.startAppUpdateDownload();
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onCancelDownload={async () => {
+          try {
+            const st = await api.cancelAppUpdate();
+            setUpdateStatus(st);
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onApplyUpdate={async () => {
+          try {
+            await api.applyAppUpdate();
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onSkipVersion={async (version) => {
+          try {
+            const st = await api.skipAppUpdateVersion(version);
+            setUpdateStatus(st);
+            notify('info', `已跳过 V${version}`);
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onExportManual={async () => {
+          try {
+            const dest = await api.exportStagedWindowsUpdate();
+            notify('success', `已导出至 ${dest}`);
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onRelaunchAdmin={async () => {
+          try {
+            await api.relaunchAsAdmin();
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+        onRetryCheck={async () => {
+          try {
+            const st = await api.checkAppUpdate();
+            setUpdateStatus(st);
+            if (st.phase === 'up_to_date') {
+              notify('info', `当前已是最新版本 V${st.currentVersion}`);
+              setUpdateDialogOpen(false);
+            }
+          } catch (e) {
+            notify('error', String(e));
+          }
+        }}
+      />
 
       <AppTooltipHost />
       <GlassToaster side="bottom" align="end" title="通知" />

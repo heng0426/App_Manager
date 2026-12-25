@@ -1,6 +1,6 @@
 [package]
 name = "app-manager"
-version = "1.4.1"
+version = "1.5.0"
 description = "App Manager - Personal desktop tools hub with Liquid Glass UI, zero-invasive process control, build sync, and HengSwDoc backup"
 authors = ["Heng"]
 edition = "2021"
@@ -30,7 +30,9 @@ toml = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "process", "io-util", "net"] }
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "process", "io-util", "net", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks"] }
+sha2 = "0.10"
 sysinfo = "0.33"
 zip = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  Ban,
   CheckCircle2,
+  Download,
   FolderOpen,
+  Globe,
   Keyboard,
   Monitor,
   Moon,
   RefreshCw,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   XCircle,
@@ -17,12 +21,14 @@ import { GlassButton } from '@/components/liquid-glass/glass-button';
 import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
-import { pickFolder } from '@/lib/api';
+import { api, pickFolder } from '@/lib/api';
 import type {
   AndroidSettings,
   AndroidToolchainStatus,
   AppSettings,
+  AppUpdateStatus,
   CloseBehavior,
+  ProxyMode,
   ThemeMode,
 } from '@/types';
 
@@ -33,7 +39,12 @@ interface SettingsViewProps {
   hotkeyConflict: string | null;
   selfDataDir: string;
   isDark: boolean;
+  updateStatus: AppUpdateStatus | null;
   onSaveSettings: (next: AppSettings) => Promise<void>;
+  onCheckUpdate: () => Promise<void>;
+  onOpenUpdateDialog: () => void;
+  onSaveUpdateSettings: (autoCheck: boolean) => Promise<void>;
+  onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
   onRescan: () => Promise<void>;
   onRestoreHidden: () => Promise<void>;
   onOpenPath: (path: string) => void;
@@ -65,7 +76,12 @@ export function SettingsView({
   hotkeyConflict,
   selfDataDir,
   isDark,
+  updateStatus,
   onSaveSettings,
+  onCheckUpdate,
+  onOpenUpdateDialog,
+  onSaveUpdateSettings,
+  onNotify,
   onRescan,
   onRestoreHidden,
   onOpenPath,
@@ -73,8 +89,32 @@ export function SettingsView({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [recordingKey, setRecordingKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [detectedProxy, setDetectedProxy] = useState<string | null>(null);
+  const [scanningProxy, setScanningProxy] = useState(false);
   const prevSettingsRef = useRef<AppSettings>(settings);
   const settingsKey = JSON.stringify(settings);
+
+  const scanSystemProxy = async (notify = false) => {
+    setScanningProxy(true);
+    try {
+      const found = await api.detectSystemProxy();
+      setDetectedProxy(found);
+      if (notify) {
+        if (found) onNotify('success', `已检测到系统代理：${found}`);
+        else onNotify('info', '未检测到系统代理（将直连）');
+      }
+      return found;
+    } catch {
+      setDetectedProxy(null);
+      return null;
+    } finally {
+      setScanningProxy(false);
+    }
+  };
+
+  useEffect(() => {
+    void scanSystemProxy(false);
+  }, []);
 
   useEffect(() => {
     const prev = prevSettingsRef.current;
@@ -97,6 +137,11 @@ export function SettingsView({
         JSON.stringify(curr.android) === JSON.stringify(prev.android)
           ? settings.android
           : curr.android,
+      proxy:
+        JSON.stringify(curr.proxy) === JSON.stringify(prev.proxy)
+          ? settings.proxy
+          : curr.proxy,
+      update: settings.update,
     }));
   }, [settingsKey]);
 
@@ -432,10 +477,154 @@ export function SettingsView({
             </div>
           </div>
           <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-[12px] text-[#7D8796] dark:border-white/[0.07]">
-            <span>当前版本</span>
-            <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 font-mono-code font-medium text-[#3A3F4B] tabular-nums dark:bg-white/[0.08] dark:text-[#D1DAE8]">
-              V{appVersion}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] font-medium text-[#1D1D1F] dark:text-white">
+                App Manager
+              </span>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 font-mono-code font-medium text-[#3A3F4B] tabular-nums dark:bg-white/[0.08] dark:text-[#D1DAE8]">
+                V{appVersion}
+              </span>
+              {updateStatus?.latestWindows ? (
+                <button
+                  type="button"
+                  onClick={onOpenUpdateDialog}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#007AFF]/14 px-2.5 py-0.5 font-mono-code text-[11px] font-semibold text-[#007AFF] transition-colors hover:bg-[#007AFF]/22 dark:bg-[#0A84FF]/20 dark:text-[#60A5FA]"
+                >
+                  {updateStatus.phase === 'downloading'
+                    ? `下载中 ${updateStatus.percent}%`
+                    : updateStatus.phase === 'verifying'
+                      ? '校验中…'
+                      : updateStatus.phase === 'ready_to_install'
+                        ? `待重启更新 V${updateStatus.latestWindows.version}`
+                        : `发现新版 V${updateStatus.latestWindows.version}`}
+                </button>
+              ) : updateStatus?.phase === 'up_to_date' && !updateStatus.error ? (
+                <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  已是最新
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              {updateStatus?.latestWindows &&
+              (!updateStatus.skipped ||
+                updateStatus.phase === 'downloading' ||
+                updateStatus.phase === 'verifying' ||
+                updateStatus.phase === 'ready_to_install') ? (
+                <GlassButton
+                  size="sm"
+                  material="tinted"
+                  onClick={onOpenUpdateDialog}
+                  icon={<Download />}
+                  iconPosition="start"
+                  className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                >
+                  {updateStatus.phase === 'downloading'
+                    ? `下载中 ${updateStatus.percent}%`
+                    : updateStatus.phase === 'ready_to_install'
+                      ? '重启并更新'
+                      : `升级至 V${updateStatus.latestWindows.version}`}
+                </GlassButton>
+              ) : (
+                <GlassButton
+                  size="sm"
+                  disabled={updateStatus?.phase === 'checking'}
+                  onClick={() => void onCheckUpdate()}
+                  icon={
+                    <RefreshCw
+                      className={updateStatus?.phase === 'checking' ? 'animate-spin' : ''}
+                    />
+                  }
+                  iconPosition="start"
+                  className="px-3!"
+                >
+                  {updateStatus?.phase === 'checking' ? '检查中…' : '检查更新'}
+                </GlassButton>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="text-[13px] font-medium">启动时自动检查更新</div>
+            <Switch
+              size="sm"
+              theme={theme}
+              label=""
+              checked={settings.update?.autoCheck ?? true}
+              onChange={(checked) => void onSaveUpdateSettings(checked)}
+            />
+          </div>
+
+          <div className="space-y-2.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-medium">网络代理（用于检查与下载更新）</span>
+              <GlassTabs<ProxyMode>
+                aria-label="网络代理模式"
+                size="sm"
+                value={draft.proxy?.mode ?? 'system'}
+                onValueChange={(next) => {
+                  const currentUrl = draft.proxy?.url ?? '';
+                  const seedUrl =
+                    next === 'custom' && !currentUrl.trim() && detectedProxy
+                      ? detectedProxy
+                      : currentUrl;
+                  const nextProxy = { mode: next, url: seedUrl };
+                  setDraft((prev) => ({ ...prev, proxy: nextProxy }));
+                  if (next !== 'custom' || seedUrl.trim()) {
+                    void commit({ ...settings, proxy: nextProxy });
+                  }
+                  if (next === 'system') void scanSystemProxy(false);
+                }}
+                highlightClassName="bg-white dark:bg-[#232A38]"
+                options={[
+                  { value: 'system', label: '系统代理', icon: <Globe /> },
+                  { value: 'custom', label: '自定义', icon: <SlidersHorizontal /> },
+                  { value: 'direct', label: '直连', icon: <Ban /> },
+                ]}
+              />
+            </div>
+
+            {(draft.proxy?.mode ?? 'system') !== 'direct' && (
+              <div className="flex items-center gap-2">
+                <GlassInput
+                  size="sm"
+                  value={
+                    (draft.proxy?.mode ?? 'system') === 'system'
+                      ? (detectedProxy ?? '')
+                      : (draft.proxy?.url ?? '')
+                  }
+                  onValueChange={(val) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      proxy: { mode: 'custom', url: val },
+                    }));
+                  }}
+                  placeholder={
+                    (draft.proxy?.mode ?? 'system') === 'system'
+                      ? '未检测到系统代理（可直接输入覆盖）'
+                      : 'http://127.0.0.1:7897 或 socks5://127.0.0.1:7897'
+                  }
+                  className="flex-1 font-mono-code"
+                />
+                <GlassButton
+                  size="sm"
+                  disabled={scanningProxy}
+                  onClick={async () => {
+                    const found = await scanSystemProxy(true);
+                    if (found && draft.proxy?.mode === 'custom' && !(draft.proxy?.url ?? '').trim()) {
+                      setDraft((prev) => ({
+                        ...prev,
+                        proxy: { mode: 'custom', url: found },
+                      }));
+                    }
+                  }}
+                  icon={<RefreshCw className={scanningProxy ? 'animate-spin' : ''} />}
+                  iconPosition="start"
+                  className="shrink-0 px-3!"
+                >
+                  扫描系统代理
+                </GlassButton>
+              </div>
+            )}
           </div>
         </GlassCard>
       </div>

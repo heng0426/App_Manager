@@ -1,6 +1,7 @@
 pub mod android_adb;
 pub mod android_commands;
 pub mod android_discovery;
+pub mod app_update;
 pub mod autostart_mgr;
 pub mod commands;
 pub mod discovery;
@@ -12,6 +13,7 @@ pub mod models;
 pub mod paths;
 pub mod probe;
 pub mod process_mgr;
+pub mod proxy;
 pub mod storage;
 pub mod tray;
 
@@ -100,11 +102,96 @@ pub fn apply_window_theme(app: &tauri::AppHandle, theme: ThemeMode) {
     }
 }
 
+#[tauri::command]
+fn detect_system_proxy() -> Option<String> {
+    proxy::detect_system_proxy()
+}
+
+#[tauri::command]
+fn get_app_update_state(state: tauri::State<'_, AppState>) -> app_update::AppUpdateStatus {
+    state.app_update.snapshot()
+}
+
+#[tauri::command]
+fn consume_post_update_notice(app: tauri::AppHandle) -> Option<String> {
+    let state = app.state::<AppState>();
+    let notice = state.app_update.consume_post_update_notice();
+    if notice.is_some() {
+        let _ = tauri::Emitter::emit(&app, "app-update-state", state.app_update.snapshot());
+    }
+    notice
+}
+
+#[tauri::command]
+async fn check_app_update(app: tauri::AppHandle) -> Result<app_update::AppUpdateStatus, String> {
+    Ok(app_update::check_for_updates(app, true).await)
+}
+
+#[tauri::command]
+fn start_app_update_download(app: tauri::AppHandle) -> Result<(), String> {
+    app_update::spawn_windows_update_download(app)
+}
+
+#[tauri::command]
+fn cancel_app_update(state: tauri::State<'_, AppState>) -> app_update::AppUpdateStatus {
+    app_update::cancel_active_update(&state.app_update)
+}
+
+#[tauri::command]
+fn apply_app_update(app: tauri::AppHandle) -> Result<(), String> {
+    let minimized = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .map(|visible| !visible)
+        .unwrap_or(false);
+    app_update::apply_staged_windows_update(&app, minimized)?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn skip_app_update_version(
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<app_update::AppUpdateStatus, String> {
+    app_update::skip_update_version(&app, version)
+}
+
+#[tauri::command]
+fn export_staged_windows_update(state: tauri::State<'_, AppState>) -> Result<String, String> {
+    app_update::export_staged_windows_update_to_downloads(&state.app_update)
+}
+
+#[tauri::command]
+fn save_update_settings(app: tauri::AppHandle, auto_check: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut cfg = state.config.write().unwrap();
+    cfg.settings.update.auto_check = auto_check;
+    save_config(&state.data_dir, &cfg).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn relaunch_as_admin(app: tauri::AppHandle) -> Result<(), String> {
+    app_update::relaunch_as_admin()?;
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let post_update_notice = app_update::handle_startup_update_args();
     let heng_doc_root = resolve_heng_doc_root().expect("无法获取系统文档目录");
     let data_dir = resolve_data_dir().expect("无法解析 App Manager 数据目录");
     let mut initial_config = load_config(&data_dir).unwrap_or_default();
+    if !initial_config.settings.update.skipped_version.trim().is_empty()
+        && !app_update::is_newer_version(
+            &initial_config.settings.update.skipped_version,
+            app_update::APP_VERSION,
+        )
+    {
+        initial_config.settings.update.skipped_version.clear();
+        let _ = save_config(&data_dir, &initial_config);
+    }
 
     // Auto-discover sibling Tauri & Android apps on startup without clobbering user customizations.
     let ws_root = PathBuf::from(&initial_config.settings.workspace_root);
@@ -129,6 +216,7 @@ pub fn run() {
         data_dir,
         heng_doc_root,
         minimize_on_close.clone(),
+        post_update_notice,
     );
 
     tauri::Builder::default()
@@ -157,6 +245,12 @@ pub fn run() {
             // Initialize system tray with initial snapshot.
             let init_snap = handle.state::<AppState>().build_snapshot(true);
             let _ = init_tray(&handle, &init_snap);
+
+            let update_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                app_update::maybe_auto_check_on_startup(update_handle).await;
+            });
 
             if !start_minimized {
                 if let Some(window) = app.get_webview_window("main") {
@@ -280,6 +374,17 @@ pub fn run() {
             android_commands::uninstall_android_app_cmd,
             android_commands::clear_android_app_data_cmd,
             android_commands::capture_android_crash_log_cmd,
+            detect_system_proxy,
+            get_app_update_state,
+            consume_post_update_notice,
+            check_app_update,
+            start_app_update_download,
+            cancel_app_update,
+            apply_app_update,
+            skip_app_update_version,
+            export_staged_windows_update,
+            save_update_settings,
+            relaunch_as_admin,
         ])
         .run(tauri::generate_context!())
         .expect("error while running App Manager");
