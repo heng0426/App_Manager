@@ -427,6 +427,7 @@ pub fn run() {
             oss_commands::cancel_oss_task,
             oss_commands::uninstall_oss_app,
             oss_commands::remove_oss_app_record,
+            oss_commands::reorder_oss_apps,
             oss_commands::update_oss_app,
             oss_commands::skip_oss_app_version,
             oss_commands::launch_or_focus_oss_app,

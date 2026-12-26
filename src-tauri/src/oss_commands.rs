@@ -1803,6 +1803,35 @@ pub fn remove_oss_app_record(
 }
 
 #[tauri::command]
+pub fn reorder_oss_apps(
+    app: AppHandle,
+    app_ids: Vec<String>,
+) -> Result<OssDashboardSnapshot, String> {
+    let oss = app.state::<OssManager>();
+    {
+        let mut cfg = oss.config.write().unwrap();
+        let rank: HashMap<&str, i32> = app_ids
+            .iter()
+            .enumerate()
+            .map(|(idx, id)| (id.as_str(), idx as i32))
+            .collect();
+        let fallback_base = app_ids.len() as i32;
+        for (i, item) in cfg.apps.iter_mut().enumerate() {
+            item.order = rank
+                .get(item.id.as_str())
+                .copied()
+                .unwrap_or(fallback_base + i as i32);
+        }
+        cfg.apps.sort_by_key(|a| a.order);
+        for (idx, item) in cfg.apps.iter_mut().enumerate() {
+            item.order = idx as i32;
+        }
+    }
+    oss.persist_config()?;
+    Ok(emit_oss_snapshot(&app))
+}
+
+#[tauri::command]
 pub async fn update_oss_app(
     app: AppHandle,
     input: UpdateOssAppInput,
