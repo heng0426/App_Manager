@@ -1,5 +1,7 @@
 use crate::git_build::{
-    count_dirty_files, current_head_commit, normalize_remote_web_url, CREATE_NO_WINDOW,
+    collect_source_mtime_stats, count_dirty_files, count_dirty_in_paths, current_head_commit,
+    is_commit_source_equivalent, is_post_build_git_merge_mtime, normalize_remote_web_url,
+    read_git_file_at_commit, CREATE_NO_WINDOW,
 };
 use crate::models::{
     AndroidApkMetadata, AndroidApp, AndroidBuildVariant, AndroidDeviceAppState,
@@ -967,51 +969,19 @@ fn file_mtime_and_size(path: &Path) -> (bool, Option<i64>, Option<u64>) {
     (true, mtime, Some(meta.len()))
 }
 
-fn max_mtime_in_android_path(path: &Path, latest: &mut Option<i64>) {
-    if !path.exists() {
-        return;
-    }
-    if path.is_file() {
-        if let (_, Some(mt), _) = file_mtime_and_size(path) {
-            *latest = Some(latest.map_or(mt, |prev| prev.max(mt)));
-        }
-        return;
-    }
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(curr) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&curr) else {
-            continue;
-        };
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                if matches!(
-                    name,
-                    ".git" | ".gradle" | ".kotlin" | ".cxx" | "build" | "dist" | "schemas" | ".idea"
-                ) {
-                    continue;
-                }
-            }
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if meta.is_dir() {
-                stack.push(p);
-            } else if meta.is_file() {
-                if let Ok(m) = meta.modified() {
-                    if let Ok(dur) = m.duration_since(UNIX_EPOCH) {
-                        let secs = dur.as_secs() as i64;
-                        *latest = Some(latest.map_or(secs, |prev| prev.max(secs)));
-                    }
-                }
-            }
-        }
-    }
-}
+const ANDROID_SKIPPED_MTIME_DIRS: &[&str] = &[
+    ".git",
+    ".gradle",
+    ".kotlin",
+    ".cxx",
+    "build",
+    "dist",
+    "schemas",
+    ".idea",
+];
 
-pub fn latest_android_source_mtime(project_dir: &Path, module_dir: &str) -> Option<i64> {
-    let mut latest: Option<i64> = None;
-    let watch_paths = [
+pub fn android_watch_paths(project_dir: &Path, module_dir: &str) -> Vec<PathBuf> {
+    let mut watch_paths = vec![
         project_dir.join(module_dir).join("src"),
         project_dir.join(module_dir).join("build.gradle.kts"),
         project_dir.join(module_dir).join("build.gradle"),
@@ -1022,16 +992,150 @@ pub fn latest_android_source_mtime(project_dir: &Path, module_dir: &str) -> Opti
         project_dir.join("gradle").join("libs.versions.toml"),
         project_dir.join("version.properties"),
     ];
-    for p in &watch_paths {
-        max_mtime_in_android_path(p, &mut latest);
-    }
     if let Some(parent) = project_dir.parent() {
         let vp = parent.join("version.properties");
         if vp.is_file() {
-            max_mtime_in_android_path(&vp, &mut latest);
+            watch_paths.push(vp);
         }
     }
-    latest
+    watch_paths
+}
+
+pub fn latest_android_source_mtime(project_dir: &Path, module_dir: &str) -> Option<i64> {
+    let paths = android_watch_paths(project_dir, module_dir);
+    collect_source_mtime_stats(&paths, ANDROID_SKIPPED_MTIME_DIRS, None).max_mtime
+}
+
+fn parse_version_properties_text(raw: &str) -> (Option<String>, Option<i64>) {
+    let mut v_name = None;
+    let mut v_code = None;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            match k.trim() {
+                "versionName" => {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        v_name = Some(val.to_string());
+                    }
+                }
+                "versionCode" => {
+                    if let Ok(n) = v.trim().parse::<i64>() {
+                        v_code = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (v_name, v_code)
+}
+
+fn read_android_version_at_commit(
+    repo_dir: &Path,
+    project_dir: &Path,
+    module_dir: &str,
+    commit: &str,
+) -> (Option<String>, Option<i64>) {
+    let mut prop_candidates = vec![project_dir.join("version.properties")];
+    if let Some(parent) = project_dir.parent() {
+        prop_candidates.push(parent.join("version.properties"));
+    }
+    for prop_path in prop_candidates {
+        if let Some(raw) = read_git_file_at_commit(repo_dir, commit, &prop_path) {
+            let parsed = parse_version_properties_text(&raw);
+            if parsed.0.is_some() || parsed.1.is_some() {
+                return parsed;
+            }
+        }
+    }
+    for gradle_name in ["build.gradle.kts", "build.gradle"] {
+        let p = project_dir.join(module_dir).join(gradle_name);
+        if let Some(raw) = read_git_file_at_commit(repo_dir, commit, &p) {
+            return (
+                parse_gradle_string_prop(&raw, "versionName"),
+                parse_gradle_int_prop(&raw, "versionCode"),
+            );
+        }
+    }
+    (None, None)
+}
+
+/// Fast, zero-subprocess reader for Gradle's `output-metadata.json` sitting alongside a built APK.
+pub fn read_apk_metadata_version_fast(apk_path: &Path) -> (Option<String>, Option<i64>) {
+    let Some(parent) = apk_path.parent() else {
+        return (None, None);
+    };
+    let meta_path = parent.join("output-metadata.json");
+    let (meta_exists, meta_mtime, _) = file_mtime_and_size(&meta_path);
+    if !meta_exists {
+        return (None, None);
+    }
+    let (_, apk_mtime, _) = file_mtime_and_size(apk_path);
+    if let (Some(mm), Some(am)) = (meta_mtime, apk_mtime) {
+        if (mm - am).abs() > 15 {
+            return (None, None);
+        }
+    }
+    let Ok(raw) = fs::read_to_string(&meta_path) else {
+        return (None, None);
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (None, None);
+    };
+    let Some(elements) = json.get("elements").and_then(|v| v.as_array()) else {
+        return (None, None);
+    };
+    let apk_name = apk_path.file_name().and_then(|n| n.to_str());
+    let matched = elements
+        .iter()
+        .find(|el| {
+            apk_name.is_some()
+                && el.get("outputFile").and_then(|v| v.as_str()) == apk_name
+        })
+        .or_else(|| if elements.len() == 1 { elements.first() } else { None });
+    let Some(el) = matched else {
+        return (None, None);
+    };
+    let vn = el
+        .get("versionName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let vc = el.get("versionCode").and_then(|v| v.as_i64());
+    (vn, vc)
+}
+
+pub fn android_versions_match(
+    apk_vn: Option<&str>,
+    apk_vc: Option<i64>,
+    repo_vn: Option<&str>,
+    repo_vc: Option<i64>,
+) -> Option<bool> {
+    let mut compared = false;
+    if let (Some(avc), Some(rvc)) = (apk_vc, repo_vc) {
+        compared = true;
+        if avc != rvc {
+            return Some(false);
+        }
+    }
+    if let (Some(avn), Some(rvn)) = (apk_vn, repo_vn) {
+        if !avn.is_empty() && !rvn.is_empty() {
+            compared = true;
+            if avn != rvn {
+                return Some(false);
+            }
+        }
+    }
+    if compared {
+        Some(true)
+    } else {
+        None
+    }
 }
 
 fn run_git_simple(repo_dir: &Path, args: &[&str]) -> Option<String> {
@@ -1052,31 +1156,27 @@ pub fn compute_android_sync_state(
     effective_apk_exists: bool,
     effective_apk_mtime: Option<i64>,
     source_mtime: Option<i64>,
-    dirty_count: usize,
-    commit_full: Option<&str>,
-    archived_commit: Option<&str>,
+    source_dirty_count: usize,
+    commit_source_equivalent: bool,
+    version_matches: Option<bool>,
+    post_build_merge_matched: bool,
     local_version_name: Option<&str>,
     local_version_code: Option<i64>,
     device_state: Option<&AndroidDeviceAppState>,
 ) -> AndroidSyncState {
     if !effective_apk_exists {
-        return if is_manual_apk {
-            AndroidSyncState::NotBuilt
-        } else {
-            AndroidSyncState::NotBuilt
-        };
+        return AndroidSyncState::NotBuilt;
     }
 
     // Check if local source is newer than the latest APK (Gradle projects only).
     if !is_manual_apk {
-        let same_clean_commit = dirty_count == 0
-            && match (commit_full, archived_commit) {
-                (Some(cur), Some(arch)) => !cur.is_empty() && cur.eq_ignore_ascii_case(arch),
-                _ => false,
-            };
+        if version_matches == Some(false) {
+            return AndroidSyncState::BuildBehind;
+        }
+        let same_clean_commit = source_dirty_count == 0 && commit_source_equivalent;
         if !same_clean_commit {
             if let (Some(sm), Some(am)) = (source_mtime, effective_apk_mtime) {
-                if sm > am + 2 {
+                if sm > am + 2 && !(source_dirty_count == 0 && post_build_merge_matched) {
                     return AndroidSyncState::BuildBehind;
                 }
             }
@@ -1117,6 +1217,16 @@ pub fn inspect_android_git_build_info(
     toolchain: &AndroidToolchainStatus,
     device_state: Option<&AndroidDeviceAppState>,
 ) -> AndroidGitBuildInfo {
+    inspect_android_git_build_info_detailed(app, toolchain, device_state).0
+}
+
+/// Inspects Git & build sync info for an Android app, also returning a verified `HEAD` commit
+/// hash when an externally built APK is proven up-to-date and `archived_commit` can be synced.
+pub fn inspect_android_git_build_info_detailed(
+    app: &AndroidApp,
+    toolchain: &AndroidToolchainStatus,
+    device_state: Option<&AndroidDeviceAppState>,
+) -> (AndroidGitBuildInfo, Option<String>) {
     let is_manual_apk = app.source_kind == AndroidSourceKind::ManualApk;
 
     let built_apk_path = resolve_built_apk_path(app);
@@ -1141,7 +1251,8 @@ pub fn inspect_android_git_build_info(
     let mut version_name = None;
     let mut version_code = None;
     let mut has_release_signing = false;
-    let mut source_mtime = None;
+    let mut watch_paths: Vec<PathBuf> = Vec::new();
+    let mut mtime_stats = crate::git_build::SourceMtimeStats::default();
 
     if let Some(proj_str) = app.project_dir.as_deref().filter(|s| !s.trim().is_empty()) {
         let proj = Path::new(proj_str);
@@ -1154,7 +1265,12 @@ pub fn inspect_android_git_build_info(
                     has_release_signing = detect_release_signing(proj, &raw);
                 }
             }
-            source_mtime = latest_android_source_mtime(proj, &app.module_dir);
+            watch_paths = android_watch_paths(proj, &app.module_dir);
+            mtime_stats = collect_source_mtime_stats(
+                &watch_paths,
+                ANDROID_SKIPPED_MTIME_DIRS,
+                effective_mtime,
+            );
         }
     } else if is_manual_apk {
         if let Some(apk) = effective_apk.as_deref().filter(|p| p.is_file()) {
@@ -1165,13 +1281,27 @@ pub fn inspect_android_git_build_info(
         }
     }
 
+    let (apk_vn, apk_vc) = effective_apk
+        .as_deref()
+        .map(read_apk_metadata_version_fast)
+        .unwrap_or((None, None));
+    let version_matches = android_versions_match(
+        apk_vn.as_deref(),
+        apk_vc,
+        version_name.as_deref(),
+        version_code,
+    );
+
     let mut has_repo = false;
     let mut branch = None;
     let mut commit_short = None;
     let mut commit_message = None;
     let mut commit_full = None;
     let mut dirty_count = 0usize;
+    let mut source_dirty_count = 0usize;
     let mut remote_url = None;
+    let mut commit_source_equivalent = false;
+    let mut post_build_merge_matched = false;
 
     if let Some(repo_str) = app.repo_dir.as_deref().filter(|s| !s.trim().is_empty()) {
         let repo_path = Path::new(repo_str);
@@ -1184,12 +1314,61 @@ pub fn inspect_android_git_build_info(
                 commit_short = lines.next().map(str::to_string);
                 commit_message = lines.next().map(str::to_string);
             }
-            dirty_count = count_dirty_files(
-                repo_path,
-                app.project_dir.as_deref().map(Path::new),
-            );
+            dirty_count = count_dirty_files(repo_path, app.project_dir.as_deref().map(Path::new));
+            source_dirty_count = if dirty_count == 0 {
+                0
+            } else if !watch_paths.is_empty() {
+                count_dirty_in_paths(repo_path, &watch_paths)
+            } else {
+                dirty_count
+            };
             remote_url = run_git_simple(repo_path, &["remote", "get-url", "origin"])
                 .and_then(|u| normalize_remote_web_url(&u));
+
+            if source_dirty_count == 0 {
+                if let (Some(cur), Some(arch)) =
+                    (commit_full.as_deref(), app.archived_commit.as_deref())
+                {
+                    commit_source_equivalent =
+                        is_commit_source_equivalent(repo_path, arch, cur, &watch_paths);
+                }
+            }
+
+            if !is_manual_apk
+                && source_dirty_count == 0
+                && !commit_source_equivalent
+                && mtime_stats.newer_count > 0
+            {
+                if let (Some(head), Some(em), Some(proj_str)) = (
+                    commit_full.as_deref(),
+                    effective_mtime,
+                    app.project_dir.as_deref(),
+                ) {
+                    let proj = Path::new(proj_str);
+                    post_build_merge_matched = is_post_build_git_merge_mtime(
+                        repo_path,
+                        head,
+                        em,
+                        &mtime_stats,
+                        &watch_paths,
+                        version_matches,
+                        |base_oid| {
+                            let (bvn, bvc) = read_android_version_at_commit(
+                                repo_path,
+                                proj,
+                                &app.module_dir,
+                                base_oid,
+                            );
+                            android_versions_match(
+                                bvn.as_deref(),
+                                bvc,
+                                version_name.as_deref(),
+                                version_code,
+                            ) == Some(false)
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -1197,35 +1376,63 @@ pub fn inspect_android_git_build_info(
         is_manual_apk,
         effective_exists,
         effective_mtime,
-        source_mtime,
-        dirty_count,
-        commit_full.as_deref(),
-        app.archived_commit.as_deref(),
+        mtime_stats.max_mtime,
+        source_dirty_count,
+        commit_source_equivalent,
+        version_matches,
+        post_build_merge_matched,
         version_name.as_deref(),
         version_code,
         device_state,
     );
 
-    AndroidGitBuildInfo {
-        has_repo,
-        branch,
-        commit_short,
-        commit_message,
-        dirty_count,
-        remote_url,
-        version_name,
-        version_code,
-        has_release_signing,
-        built_apk_path: built_apk_path.map(|p| p.to_string_lossy().to_string()),
-        built_apk_exists,
-        built_apk_mtime,
-        built_apk_size,
-        archived_apk_exists,
-        archived_apk_mtime,
-        effective_apk_path: effective_apk.map(|p| p.to_string_lossy().to_string()),
-        effective_apk_size: effective_size,
-        sync_state,
-    }
+    // Only auto-persist `archived_commit` when there isn't a stale older archived APK sitting
+    // behind a newer built APK (so a subsequent `gradlew clean` never mislabels the old archive).
+    let archive_is_not_stale = !archived_apk_exists
+        || archived_apk_mtime.unwrap_or(0) >= built_apk_mtime.unwrap_or(0);
+    let verified_commit = if !is_manual_apk
+        && has_repo
+        && effective_exists
+        && source_dirty_count == 0
+        && version_matches != Some(false)
+        && archive_is_not_stale
+        && !matches!(
+            sync_state,
+            AndroidSyncState::BuildBehind | AndroidSyncState::NotBuilt
+        ) {
+        commit_full.clone().filter(|head| {
+            app.archived_commit
+                .as_deref()
+                .map(|arch| !arch.eq_ignore_ascii_case(head))
+                .unwrap_or(true)
+        })
+    } else {
+        None
+    };
+
+    (
+        AndroidGitBuildInfo {
+            has_repo,
+            branch,
+            commit_short,
+            commit_message,
+            dirty_count,
+            remote_url,
+            version_name,
+            version_code,
+            has_release_signing,
+            built_apk_path: built_apk_path.map(|p| p.to_string_lossy().to_string()),
+            built_apk_exists,
+            built_apk_mtime,
+            built_apk_size,
+            archived_apk_exists,
+            archived_apk_mtime,
+            effective_apk_path: effective_apk.map(|p| p.to_string_lossy().to_string()),
+            effective_apk_size: effective_size,
+            sync_state,
+        },
+        verified_commit,
+    )
 }
 
 pub fn merge_discovered_android_apps(config: &mut AppConfig, discovered: Vec<AndroidApp>) -> bool {
@@ -1606,8 +1813,9 @@ android {
                 Some(2000),
                 Some(1500),
                 0,
-                Some("abc"),
-                Some("abc"),
+                true,
+                Some(true),
+                false,
                 Some("1.5.15"),
                 Some(39),
                 Some(&dev_old),
@@ -1621,8 +1829,43 @@ android {
                 Some(1000),
                 Some(2000),
                 1,
-                Some("abc"),
-                Some("abc"),
+                true,
+                Some(true),
+                false,
+                Some("1.5.15"),
+                Some(39),
+                Some(&dev_old),
+            ),
+            AndroidSyncState::BuildBehind
+        );
+        // Post-build git merge mtime artifact does NOT falsely trigger BuildBehind
+        assert_eq!(
+            compute_android_sync_state(
+                false,
+                true,
+                Some(1000),
+                Some(2000),
+                0,
+                false,
+                Some(true),
+                true,
+                Some("1.5.15"),
+                Some(39),
+                Some(&dev_old),
+            ),
+            AndroidSyncState::DeviceOutdated
+        );
+        // APK version mismatch forces BuildBehind even if commit/merge matched
+        assert_eq!(
+            compute_android_sync_state(
+                false,
+                true,
+                Some(2000),
+                Some(1500),
+                0,
+                true,
+                Some(false),
+                true,
                 Some("1.5.15"),
                 Some(39),
                 Some(&dev_old),
@@ -1636,8 +1879,9 @@ android {
                 None,
                 Some(2000),
                 0,
-                Some("abc"),
+                false,
                 None,
+                false,
                 Some("1.5.15"),
                 Some(39),
                 Some(&dev_old),
@@ -1655,13 +1899,39 @@ android {
                 Some(2000),
                 Some(1500),
                 0,
-                Some("abc"),
-                Some("abc"),
+                true,
+                Some(true),
+                false,
                 Some("1.5.15"),
                 Some(39),
                 Some(&dev_not_installed),
             ),
             AndroidSyncState::NotInstalled
+        );
+    }
+
+    #[test]
+    fn reads_android_output_metadata_and_compares_versions() {
+        let dir = tempdir().unwrap();
+        let apk = dir.path().join("app-release.apk");
+        let meta = dir.path().join("output-metadata.json");
+        fs::write(&apk, b"fake apk").unwrap();
+        fs::write(
+            &meta,
+            r#"{"elements":[{"versionCode":49,"versionName":"1.13.0","outputFile":"app-release.apk"}]}"#,
+        )
+        .unwrap();
+
+        let (vn, vc) = read_apk_metadata_version_fast(&apk);
+        assert_eq!(vn.as_deref(), Some("1.13.0"));
+        assert_eq!(vc, Some(49));
+        assert_eq!(
+            android_versions_match(vn.as_deref(), vc, Some("1.13.0"), Some(49)),
+            Some(true)
+        );
+        assert_eq!(
+            android_versions_match(vn.as_deref(), vc, Some("1.13.0"), Some(50)),
+            Some(false)
         );
     }
 }

@@ -280,9 +280,10 @@ pub fn run() {
 
                     // Auto-discover newly created Tauri projects while running:
                     // every ~15s while visible, ~60s in tray, or immediately upon waking from tray (>=5s since last scan).
+                    let woke_from_tray = !was_visible && visible;
                     let elapsed = last_workspace_scan.elapsed();
                     let should_scan_workspace = (visible && elapsed >= Duration::from_secs(15))
-                        || (!was_visible && visible && elapsed >= Duration::from_secs(5))
+                        || (woke_from_tray && elapsed >= Duration::from_secs(5))
                         || (!visible && elapsed >= Duration::from_secs(60));
                     was_visible = visible;
 
@@ -297,8 +298,9 @@ pub fn run() {
                         .await;
                     }
 
-                    // Refresh Git/mtime cache roughly every ~30s while visible so external commits show up automatically.
-                    if visible && tick_count % 20 == 0 {
+                    // Refresh Git/mtime cache immediately when waking from tray, and roughly every ~9s while visible
+                    // so external agent builds/merges show up automatically without manual refresh.
+                    if woke_from_tray || (visible && tick_count % 6 == 0) {
                         if let Some(st) = poll_handle.try_state::<AppState>() {
                             st.invalidate_git_cache();
                         }
@@ -309,13 +311,29 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(move |window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(move |window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 if minimize_on_close.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
                 }
             }
+            WindowEvent::Focused(true) => {
+                let handle = window.app_handle().clone();
+                let should_refresh = handle
+                    .try_state::<AppState>()
+                    .map(|st| st.ms_since_last_git_refresh() >= 3_000)
+                    .unwrap_or(false);
+                if should_refresh {
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(st) = handle.try_state::<AppState>() {
+                            st.invalidate_git_cache();
+                        }
+                        let _ = refresh_and_emit_dashboard(&handle).await;
+                    });
+                }
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_dashboard,

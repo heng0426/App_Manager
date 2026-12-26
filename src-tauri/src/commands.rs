@@ -10,8 +10,9 @@ use crate::discovery::{
     resolve_build_dir, resolve_effective_exe_path,
 };
 use crate::git_build::{
-    commit_and_optionally_push, current_head_commit, inspect_git_build_info,
-    inspect_git_repo_status, resolve_clean_head_for_mark, BuildRegistry, CREATE_NO_WINDOW,
+    commit_and_optionally_push, current_head_commit, inspect_git_build_info_detailed,
+    inspect_git_repo_status, resolve_clean_head_for_mark_paths, tauri_watch_paths, BuildRegistry,
+    CREATE_NO_WINDOW,
 };
 use crate::heng_backup::{
     export_heng_doc_zip, inspect_backup_zip, list_heng_doc_summaries, restore_backup_zip,
@@ -62,6 +63,7 @@ pub struct AppState {
     pub builds: Arc<BuildRegistry>,
     pub last_tray_sig: Mutex<String>,
     pub android_selection_seq: AtomicU64,
+    pub last_git_refresh_epoch_ms: AtomicU64,
     pub app_update: Arc<AppUpdateManager>,
 }
 
@@ -87,6 +89,7 @@ impl AppState {
             builds: Arc::new(BuildRegistry::default()),
             last_tray_sig: Mutex::new(String::new()),
             android_selection_seq: AtomicU64::new(0),
+            last_git_refresh_epoch_ms: AtomicU64::new(0),
             app_update: Arc::new(AppUpdateManager::new(last_checked, post_update_notice)),
         }
     }
@@ -97,6 +100,18 @@ impl AppState {
 
     pub fn current_android_selection_seq(&self) -> u64 {
         self.android_selection_seq.load(Ordering::SeqCst)
+    }
+
+    pub fn mark_git_refreshed(&self) {
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        self.last_git_refresh_epoch_ms
+            .store(now_ms, Ordering::Relaxed);
+    }
+
+    pub fn ms_since_last_git_refresh(&self) -> u64 {
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let prev = self.last_git_refresh_epoch_ms.load(Ordering::Relaxed);
+        now_ms.saturating_sub(prev)
     }
 
     pub fn invalidate_git_cache(&self) {
@@ -131,15 +146,22 @@ impl AppState {
 
         let mut git_map = self.git_cache.write().unwrap();
         let mut icon_map = self.icon_cache.write().unwrap();
+        let mut verified_commits: Vec<(String, String)> = Vec::new();
+        let mut inspected_any_git = false;
 
         let mut views = Vec::with_capacity(visible_apps.len());
-        for app in visible_apps {
+        for mut app in visible_apps {
             let effective_exe_path = resolve_effective_exe_path(&app);
             let runtime = runtime_map.get(&app.id).cloned().unwrap_or_default();
             let is_running = runtime.state != RunState::Stopped;
 
             let git_build = if refresh_git || !git_map.contains_key(&app.id) {
-                let info = inspect_git_build_info(&app);
+                inspected_any_git = true;
+                let (info, verified_commit) = inspect_git_build_info_detailed(&app);
+                if let Some(commit) = verified_commit {
+                    app.deployed_commit = Some(commit.clone());
+                    verified_commits.push((app.id.clone(), commit));
+                }
                 git_map.insert(app.id.clone(), info.clone());
                 info
             } else {
@@ -181,6 +203,31 @@ impl AppState {
                 heng_doc,
                 is_building,
             });
+        }
+
+        drop(icon_map);
+        drop(git_map);
+
+        if inspected_any_git {
+            self.mark_git_refreshed();
+        }
+
+        if !verified_commits.is_empty() {
+            let mut changed = false;
+            {
+                let mut cfg_w = self.config.write().unwrap();
+                for (id, commit) in &verified_commits {
+                    if let Some(item) = cfg_w.apps.iter_mut().find(|a| a.id == *id) {
+                        if item.deployed_commit.as_deref() != Some(commit.as_str()) {
+                            item.deployed_commit = Some(commit.clone());
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if changed {
+                let _ = self.persist_current_config();
+            }
         }
 
         views.sort_by_key(|v| v.app.order);
@@ -788,7 +835,10 @@ pub async fn mark_app_up_to_date(
 
     let scope_dir = resolve_build_dir(&target).map(|p| p.to_path_buf());
     let head_commit = tokio::task::spawn_blocking(move || {
-        resolve_clean_head_for_mark(Path::new(&repo_dir), scope_dir.as_deref())
+        let repo_path = Path::new(&repo_dir);
+        let project_path = scope_dir.as_deref().unwrap_or(repo_path);
+        let watch_paths = tauri_watch_paths(project_path);
+        resolve_clean_head_for_mark_paths(repo_path, scope_dir.as_deref(), &watch_paths)
     })
     .await
     .map_err(|e| format!("读取 Git 状态失败: {e}"))??;

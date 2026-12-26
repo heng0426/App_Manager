@@ -6,12 +6,13 @@ use crate::android_adb::{
     InstallOutcome,
 };
 use crate::android_discovery::{
-    archive_android_apk, build_gradle_env_vars, compute_default_archive_apk_path,
-    inspect_android_git_build_info, inspect_apk_metadata, parse_manual_android_project,
-    resolve_android_toolchain, resolve_effective_apk_path, resolve_gradle_task,
+    android_watch_paths, archive_android_apk, build_gradle_env_vars,
+    compute_default_archive_apk_path, inspect_android_git_build_info_detailed, inspect_apk_metadata,
+    parse_manual_android_project, resolve_android_toolchain, resolve_effective_apk_path,
+    resolve_gradle_task,
 };
 use crate::commands::{refresh_and_emit_dashboard, AppState, EVENT_BUILD_LOG};
-use crate::git_build::{current_head_commit, resolve_clean_head_for_mark, CREATE_NO_WINDOW};
+use crate::git_build::{current_head_commit, resolve_clean_head_for_mark_paths, CREATE_NO_WINDOW};
 use crate::icon_extractor::resolve_android_icon_data_url;
 use crate::models::{
     AdbDevice, AddAndroidApkInput, AddAndroidProjectInput, AndroidApkMetadata, AndroidApp,
@@ -299,10 +300,16 @@ pub fn build_android_snapshot_blocking(
     };
 
     let mut icon_map = state.android_icon_cache.write().unwrap();
+    let mut verified_commits: Vec<(String, String)> = Vec::new();
     let mut views = Vec::with_capacity(visible_apps.len());
-    for app in visible_apps {
+    for mut app in visible_apps {
         let dev_state = device_app_states.get(&app.package_name).cloned();
-        let git_build = inspect_android_git_build_info(&app, &toolchain, dev_state.as_ref());
+        let (git_build, verified_commit) =
+            inspect_android_git_build_info_detailed(&app, &toolchain, dev_state.as_ref());
+        if let Some(commit) = verified_commit {
+            app.archived_commit = Some(commit.clone());
+            verified_commits.push((app.id.clone(), commit));
+        }
         let icon_data_url = if let Some(cached) = icon_map.get(&app.id) {
             cached.clone()
         } else {
@@ -323,18 +330,27 @@ pub fn build_android_snapshot_blocking(
             is_building,
         });
     }
+    drop(icon_map);
     views.sort_by_key(|v| v.app.order);
 
-    let (recent_wifi_devices, need_persist_recent) = {
+    let (recent_wifi_devices, need_persist_cfg) = {
         let mut cfg_w = state.config.write().unwrap();
-        let changed = reconcile_online_wifi_devices(
+        let mut changed = reconcile_online_wifi_devices(
             &mut cfg_w.settings.android.recent_wifi_devices,
             &devices,
             chrono::Utc::now().timestamp(),
         );
+        for (id, commit) in &verified_commits {
+            if let Some(item) = cfg_w.android_apps.iter_mut().find(|a| a.id == *id) {
+                if item.archived_commit.as_deref() != Some(commit.as_str()) {
+                    item.archived_commit = Some(commit.clone());
+                    changed = true;
+                }
+            }
+        }
         (cfg_w.settings.android.recent_wifi_devices.clone(), changed)
     };
-    if need_persist_recent {
+    if need_persist_cfg {
         let _ = state.persist_config_public();
     }
 
@@ -791,8 +807,18 @@ pub async fn mark_android_app_up_to_date(
         .ok_or_else(|| "未关联有效的本地源码仓库".to_string())?;
 
     let scope_dir = target.project_dir.clone();
+    let module_dir = target.module_dir.clone();
     let head_commit = tokio::task::spawn_blocking(move || {
-        resolve_clean_head_for_mark(Path::new(&repo_dir), scope_dir.as_deref().map(Path::new))
+        let repo_path = Path::new(&repo_dir);
+        let watch_paths = scope_dir
+            .as_deref()
+            .map(|p| android_watch_paths(Path::new(p), &module_dir))
+            .unwrap_or_default();
+        resolve_clean_head_for_mark_paths(
+            repo_path,
+            scope_dir.as_deref().map(Path::new),
+            &watch_paths,
+        )
     })
     .await
     .map_err(|e| format!("读取 Git 状态失败: {e}"))??;

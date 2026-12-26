@@ -194,6 +194,27 @@ export default function App() {
     };
   }, [applySnapshot, loadDashboard, notify]);
 
+  const navKindRef = useRef(nav.kind);
+  navKindRef.current = nav.kind;
+
+  useEffect(() => {
+    let lastFocusAndroidRefresh = 0;
+    const onFocus = () => {
+      if (navKindRef.current === 'android') return;
+      const now = Date.now();
+      if (now - lastFocusAndroidRefresh < 10_000) return;
+      lastFocusAndroidRefresh = now;
+      void api
+        .getAndroidDashboard(null, false)
+        .then((next) => setAndroidSnapshot(next))
+        .catch(() => {});
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
   const apps = snapshot?.apps ?? [];
   const androidApps = androidSnapshot?.apps ?? [];
   const groups = snapshot?.groups ?? [];
@@ -750,7 +771,7 @@ export default function App() {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
-              appVersion={snapshot.appVersion || '1.5.1'}
+              appVersion={snapshot.appVersion || '1.5.2'}
               settings={snapshot.settings}
               androidToolchain={snapshot.androidToolchain}
               hotkeyConflict={snapshot.hotkeyConflict}
