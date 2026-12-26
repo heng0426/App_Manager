@@ -151,11 +151,21 @@ export function AndroidView({
     // Already preloaded in App.tsx: refresh silently in background without showing a scanning screen.
     void loadSnapshot(false, hasInitialSnapRef.current);
 
+    let lastFocusRefresh = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRefresh < 3000) return;
+      lastFocusRefresh = now;
+      void loadSnapshot(false, true);
+    };
+    window.addEventListener('focus', onFocus);
+
     const timer = window.setInterval(() => {
       void loadSnapshot(false, true);
     }, 5000);
 
     return () => {
+      window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
     };
   }, [loadSnapshot]);
