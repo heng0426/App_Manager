@@ -356,6 +356,7 @@ pub fn run() {
             android_commands::get_android_dashboard,
             android_commands::select_android_device,
             android_commands::adb_connect_wifi,
+            android_commands::remove_recent_wifi_devices,
             android_commands::adb_pair_wifi,
             android_commands::adb_disconnect_wifi,
             android_commands::adb_enable_usb_wifi,

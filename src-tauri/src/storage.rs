@@ -54,4 +54,31 @@ mod tests {
         assert_eq!(loaded.settings.global_hotkey, "Ctrl+Alt+M");
         assert!(!dir.path().join("config.json.tmp").exists());
     }
+
+    #[test]
+    fn loads_legacy_config_with_recent_wifi_endpoints_without_error() {
+        let dir = tempdir().unwrap();
+        let legacy = r#"{
+            "schemaVersion": 1,
+            "settings": {
+                "workspaceRoot": "E:\\Code\\GitHub",
+                "deployRoot": "D:\\Tools\\HengApps",
+                "globalHotkey": "Alt+Space",
+                "android": {
+                    "autoLaunchAfterInstall": false,
+                    "selectedDeviceSerial": "192.168.5.65:5555",
+                    "recentWifiEndpoints": ["192.168.5.65:5555", "192.168.5.20:5555"]
+                }
+            }
+        }"#;
+        fs::write(config_file_path(dir.path()), legacy).unwrap();
+
+        let loaded = load_config(dir.path()).unwrap();
+        assert!(!loaded.settings.android.auto_launch_after_install);
+        assert_eq!(
+            loaded.settings.android.selected_device_serial.as_deref(),
+            Some("192.168.5.65:5555")
+        );
+        assert!(loaded.settings.android.recent_wifi_devices.is_empty());
+    }
 }

@@ -23,6 +23,7 @@ import type {
   ManualAppInput,
   PairedBuildResult,
   QuickImportCandidate,
+  RecentWifiDevice,
   RestoreResult,
   UpdateAndroidAppInput,
   UpdateAppInput,
@@ -143,6 +144,8 @@ export const api = {
     invoke<AndroidDashboardSnapshot>('select_android_device', { serial }),
   adbConnectWifi: (endpoint: string) =>
     invoke<AndroidDashboardSnapshot>('adb_connect_wifi', { endpoint }),
+  removeRecentWifiDevices: (endpoints: string[]) =>
+    invoke<RecentWifiDevice[]>('remove_recent_wifi_devices', { endpoints }),
   adbPairWifi: (endpoint: string, pairingCode: string) =>
     invoke<string>('adb_pair_wifi', { endpoint, pairingCode }),
   adbDisconnectWifi: (endpoint: string) =>

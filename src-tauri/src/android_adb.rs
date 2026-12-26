@@ -15,6 +15,56 @@ pub enum InstallOutcome {
     SignatureConflict(String),
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceProbeInfo {
+    pub android_version: Option<String>,
+    pub battery_level: Option<u8>,
+    pub hardware_serial: Option<String>,
+    pub device_name: Option<String>,
+    pub model: Option<String>,
+}
+
+const DEVICE_PROBE_SCRIPT: &str = "\
+echo __VER__; getprop ro.build.version.release; \
+echo __SERIAL__; getprop ro.serialno; getprop ro.boot.serialno; \
+echo __MODEL__; getprop ro.product.model; \
+echo __NAME__; settings get global device_name 2>/dev/null; getprop persist.sys.device_name; getprop ro.product.marketname; getprop ro.product.vendor.marketname; getprop ro.product.odm.marketname; getprop ro.config.marketing_name; getprop ro.product.model; \
+echo __BATT__; dumpsys battery";
+
+const DEVICE_IDENTITY_SCRIPT: &str = "\
+echo __SERIAL__; getprop ro.serialno; getprop ro.boot.serialno; \
+echo __MODEL__; getprop ro.product.model; \
+echo __NAME__; settings get global device_name 2>/dev/null; getprop persist.sys.device_name; getprop ro.product.marketname; getprop ro.product.vendor.marketname; getprop ro.product.odm.marketname; getprop ro.config.marketing_name; getprop ro.product.model";
+
+pub fn normalize_wifi_endpoint(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains(':') {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}:5555")
+    }
+}
+
+fn clean_prop_value(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.eq_ignore_ascii_case("null")
+        || t.eq_ignore_ascii_case("unknown")
+        || t.eq_ignore_ascii_case("none")
+    {
+        return None;
+    }
+    if t.starts_with("cmd:") || t.starts_with("Error") || t.starts_with("Exception") {
+        return None;
+    }
+    Some(t.to_string())
+}
+
 fn run_adb_timeout(adb_path: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
     let mut cmd = Command::new(adb_path);
     cmd.args(args)
@@ -169,32 +219,93 @@ pub fn parse_adb_devices_output(raw: &str) -> Vec<AdbDevice> {
             },
             android_version: None,
             battery_level: None,
+            hardware_serial: if is_wifi {
+                None
+            } else {
+                Some(serial.to_string())
+            },
+            device_name: None,
         });
     }
     devices
 }
 
-pub fn parse_device_probe_output(raw: &str) -> (Option<String>, Option<u8>) {
-    let (ver_part, batt_part) = match raw.split_once("__BATT__") {
-        Some((v, b)) => (v, b),
-        None => (raw, ""),
-    };
-    let android_version = ver_part
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(str::to_string);
-    let mut battery_level = None;
-    for line in batt_part.lines() {
+pub fn parse_device_probe_output(raw: &str) -> DeviceProbeInfo {
+    let mut info = DeviceProbeInfo::default();
+    let mut section = "VER";
+
+    for line in raw.lines() {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("level:") {
-            if let Ok(lvl) = rest.trim().parse::<u8>() {
-                battery_level = Some(lvl);
-                break;
+        match t {
+            "__VER__" => {
+                section = "VER";
+                continue;
             }
+            "__SERIAL__" => {
+                section = "SERIAL";
+                continue;
+            }
+            "__MODEL__" => {
+                section = "MODEL";
+                continue;
+            }
+            "__NAME__" => {
+                section = "NAME";
+                continue;
+            }
+            "__BATT__" => {
+                section = "BATT";
+                continue;
+            }
+            _ => {}
+        }
+
+        match section {
+            "VER" => {
+                if info.android_version.is_none() {
+                    info.android_version = clean_prop_value(t);
+                }
+            }
+            "SERIAL" => {
+                if info.hardware_serial.is_none() {
+                    info.hardware_serial = clean_prop_value(t);
+                }
+            }
+            "MODEL" => {
+                if info.model.is_none() {
+                    info.model = clean_prop_value(t);
+                }
+            }
+            "NAME" => {
+                if info.device_name.is_none() {
+                    info.device_name = clean_prop_value(t);
+                }
+            }
+            "BATT" => {
+                if info.battery_level.is_none() {
+                    if let Some(rest) = t.strip_prefix("level:") {
+                        if let Ok(lvl) = rest.trim().parse::<u8>() {
+                            info.battery_level = Some(lvl);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    (android_version, battery_level)
+
+    info
+}
+
+pub fn probe_adb_device_identity(adb_path: &str, serial: &str) -> DeviceProbeInfo {
+    run_adb_timeout(
+        adb_path,
+        &["-s", serial, "shell", DEVICE_IDENTITY_SCRIPT],
+        Duration::from_millis(2500),
+    )
+    .ok()
+    .map(|raw| parse_device_probe_output(&raw))
+    .unwrap_or_default()
 }
 
 pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
@@ -213,12 +324,7 @@ pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
                 scope.spawn(move || {
                     run_adb_timeout(
                         adb_path,
-                        &[
-                            "-s",
-                            &serial,
-                            "shell",
-                            "getprop ro.build.version.release; echo __BATT__; dumpsys battery",
-                        ],
+                        &["-s", &serial, "shell", DEVICE_PROBE_SCRIPT],
                         Duration::from_millis(3500),
                     )
                     .ok()
@@ -228,9 +334,18 @@ pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
         }
 
         for (idx, handle) in handles {
-            if let Ok(Some((ver, batt))) = handle.join() {
-                devices[idx].android_version = ver;
-                devices[idx].battery_level = batt;
+            if let Ok(Some(info)) = handle.join() {
+                devices[idx].android_version = info.android_version;
+                devices[idx].battery_level = info.battery_level;
+                if info.hardware_serial.is_some() {
+                    devices[idx].hardware_serial = info.hardware_serial;
+                }
+                if info.device_name.is_some() {
+                    devices[idx].device_name = info.device_name;
+                }
+                if devices[idx].model.is_none() && info.model.is_some() {
+                    devices[idx].model = info.model;
+                }
             }
         }
     });
@@ -239,11 +354,11 @@ pub fn list_adb_devices(adb_path: &str) -> Result<Vec<AdbDevice>, String> {
 }
 
 pub fn connect_wifi_device(adb_path: &str, endpoint: &str) -> Result<String, String> {
-    let ep = endpoint.trim();
+    let ep = normalize_wifi_endpoint(endpoint);
     if ep.is_empty() {
         return Err("请输入无线调试地址（如 192.168.1.100:5555）".to_string());
     }
-    let out = run_adb(adb_path, &["connect", ep])?;
+    let out = run_adb_timeout(adb_path, &["connect", &ep], Duration::from_secs(8))?;
     let msg = out.trim().to_string();
     let lower = msg.to_ascii_lowercase();
     if lower.contains("unable to connect") || lower.contains("failed to connect") || lower.contains("cannot connect") {
@@ -315,8 +430,16 @@ fn is_valid_ipv4(s: &str) -> bool {
 }
 
 /// Switches a USB-connected device to TCP/IP mode on port 5555, resolves its wlan0 IP,
-/// and connects to `<ip>:5555`. Returns the connected `ip:5555` endpoint.
-pub fn enable_usb_wifi_debugging(adb_path: &str, usb_serial: &str) -> Result<String, String> {
+/// and connects to `<ip>:5555`. Returns the connected `ip:5555` endpoint and device identity.
+pub fn enable_usb_wifi_debugging(
+    adb_path: &str,
+    usb_serial: &str,
+) -> Result<(String, DeviceProbeInfo), String> {
+    let mut identity = probe_adb_device_identity(adb_path, usb_serial);
+    if identity.hardware_serial.is_none() {
+        identity.hardware_serial = Some(usb_serial.to_string());
+    }
+
     let ip_raw = run_adb(adb_path, &["-s", usb_serial, "shell", "ip", "addr", "show", "wlan0"])
         .or_else(|_| run_adb(adb_path, &["-s", usb_serial, "shell", "ip", "route"]))?;
     let ip = parse_wifi_ip_from_ip_output(&ip_raw)
@@ -327,7 +450,7 @@ pub fn enable_usb_wifi_debugging(adb_path: &str, usb_serial: &str) -> Result<Str
 
     let endpoint = format!("{ip}:5555");
     connect_wifi_device(adb_path, &endpoint)?;
-    Ok(endpoint)
+    Ok((endpoint, identity))
 }
 
 pub fn parse_dumpsys_package(raw: &str, running: bool) -> AndroidDeviceAppState {
@@ -702,9 +825,21 @@ abcdef12               unauthorized transport_id:3
         assert_eq!(list[0].serial, "6fb39951");
         assert_eq!(list[0].transport, "usb");
         assert_eq!(list[0].model.as_deref(), Some("M2011K2C"));
+        assert_eq!(list[0].hardware_serial.as_deref(), Some("6fb39951"));
         assert_eq!(list[1].serial, "192.168.1.88:5555");
         assert_eq!(list[1].transport, "wifi");
+        assert_eq!(list[1].hardware_serial, None);
         assert_eq!(list[2].state, "unauthorized");
+    }
+
+    #[test]
+    fn normalizes_wifi_endpoints() {
+        assert_eq!(normalize_wifi_endpoint("192.168.5.65"), "192.168.5.65:5555");
+        assert_eq!(
+            normalize_wifi_endpoint("  192.168.5.65:37123  "),
+            "192.168.5.65:37123"
+        );
+        assert_eq!(normalize_wifi_endpoint("   "), "");
     }
 
     #[test]
@@ -747,10 +882,30 @@ abcdef12               unauthorized transport_id:3
 
     #[test]
     fn parses_batched_device_probe_and_apps_output() {
-        let probe = "15\n__BATT__\nCurrent Battery Service state:\n  AC powered: false\n  level: 83\n";
-        let (ver, batt) = parse_device_probe_output(probe);
-        assert_eq!(ver.as_deref(), Some("15"));
-        assert_eq!(batt, Some(83));
+        let probe = "\
+__VER__
+15
+__SERIAL__
+unknown
+6fb39951
+__MODEL__
+M2011K2C
+__NAME__
+null
+
+踏雪。的Mi 11
+Mi 11
+__BATT__
+Current Battery Service state:
+  AC powered: false
+  level: 83
+";
+        let info = parse_device_probe_output(probe);
+        assert_eq!(info.android_version.as_deref(), Some("15"));
+        assert_eq!(info.hardware_serial.as_deref(), Some("6fb39951"));
+        assert_eq!(info.model.as_deref(), Some("M2011K2C"));
+        assert_eq!(info.device_name.as_deref(), Some("踏雪。的Mi 11"));
+        assert_eq!(info.battery_level, Some(83));
 
         let batched = "\
 __PS__

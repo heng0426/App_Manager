@@ -750,7 +750,7 @@ export default function App() {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
-              appVersion={snapshot.appVersion || '1.5.0'}
+              appVersion={snapshot.appVersion || '1.5.1'}
               settings={snapshot.settings}
               androidToolchain={snapshot.androidToolchain}
               hotkeyConflict={snapshot.hotkeyConflict}
