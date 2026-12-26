@@ -1,6 +1,7 @@
 import {
   Activity,
   Archive,
+  Boxes,
   FolderKanban,
   Monitor,
   Play,
@@ -16,6 +17,8 @@ interface SidebarProps {
   onNavigate: (next: NavSection) => void;
   apps: ManagedAppView[];
   androidAppCount: number;
+  ossAppCount: number;
+  ossUpdatableCount: number;
   groups: AppGroup[];
   hasUpdateBadge?: boolean;
   onCreateGroup: () => void;
@@ -28,6 +31,8 @@ export function Sidebar({
   onNavigate,
   apps,
   androidAppCount,
+  ossAppCount,
+  ossUpdatableCount,
   groups,
   hasUpdateBadge = false,
   onCreateGroup,
@@ -93,6 +98,26 @@ export function Sidebar({
           <span className="flex-1 text-left">Android 应用</span>
           <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] tabular-nums dark:bg-white/[0.1]">
             {androidAppCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={navItemClass(isNavActive({ kind: 'oss' }))}
+          onClick={() => onNavigate({ kind: 'oss' })}
+        >
+          <Boxes className="h-4 w-4 shrink-0" />
+          <span className="flex-1 text-left">开源软件</span>
+          {ossUpdatableCount > 0 && (
+            <span
+              data-tooltip={`${ossUpdatableCount} 款有新版本`}
+              className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums"
+            >
+              {ossUpdatableCount}
+            </span>
+          )}
+          <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] tabular-nums dark:bg-white/[0.1]">
+            {ossAppCount}
           </span>
         </button>
       </nav>

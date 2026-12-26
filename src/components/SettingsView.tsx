@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Ban,
+  Boxes,
   CheckCircle2,
   Download,
   FolderOpen,
   Globe,
+  KeyRound,
   Keyboard,
   Monitor,
   Moon,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
   SlidersHorizontal,
   Smartphone,
   Sun,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
@@ -22,6 +26,7 @@ import { GlassCard } from '@/components/liquid-glass/glass-card';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
 import { api, pickFolder } from '@/lib/api';
+import { ossApi } from '@/lib/ossApi';
 import type {
   AndroidSettings,
   AndroidToolchainStatus,
@@ -31,16 +36,19 @@ import type {
   ProxyMode,
   ThemeMode,
 } from '@/types';
+import type { OssDashboardSnapshot } from '@/types/oss';
 
 interface SettingsViewProps {
   appVersion: string;
   settings: AppSettings;
   androidToolchain: AndroidToolchainStatus;
+  ossSnapshot: OssDashboardSnapshot | null;
   hotkeyConflict: string | null;
   selfDataDir: string;
   isDark: boolean;
   updateStatus: AppUpdateStatus | null;
   onSaveSettings: (next: AppSettings) => Promise<void>;
+  onOssSnapshotChange: (next: OssDashboardSnapshot) => void;
   onCheckUpdate: () => Promise<void>;
   onOpenUpdateDialog: () => void;
   onSaveUpdateSettings: (autoCheck: boolean) => Promise<void>;
@@ -73,11 +81,13 @@ export function SettingsView({
   appVersion,
   settings,
   androidToolchain,
+  ossSnapshot,
   hotkeyConflict,
   selfDataDir,
   isDark,
   updateStatus,
   onSaveSettings,
+  onOssSnapshotChange,
   onCheckUpdate,
   onOpenUpdateDialog,
   onSaveUpdateSettings,
@@ -91,8 +101,61 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [detectedProxy, setDetectedProxy] = useState<string | null>(null);
   const [scanningProxy, setScanningProxy] = useState(false);
+  const [ossScanDirs, setOssScanDirs] = useState<string[]>(
+    ossSnapshot?.settings.scanDirs ?? ['D:\\Tools'],
+  );
+  const [ossInstallRoot, setOssInstallRoot] = useState<string>(
+    ossSnapshot?.settings.defaultInstallRoot ?? 'D:\\Tools',
+  );
+  const [ossExcludeDev, setOssExcludeDev] = useState<boolean>(
+    ossSnapshot?.settings.excludeDevToolchains ?? true,
+  );
+  const [ossAutoCheck, setOssAutoCheck] = useState<boolean>(
+    ossSnapshot?.settings.autoCheckUpdates ?? true,
+  );
+  const [ossPatDraft, setOssPatDraft] = useState('');
+  const [savingOss, setSavingOss] = useState(false);
   const prevSettingsRef = useRef<AppSettings>(settings);
   const settingsKey = JSON.stringify(settings);
+
+  useEffect(() => {
+    if (!ossSnapshot) {
+      void ossApi
+        .getDashboard(false)
+        .then(onOssSnapshotChange)
+        .catch(() => {});
+      return;
+    }
+    setOssScanDirs(ossSnapshot.settings.scanDirs);
+    setOssInstallRoot(ossSnapshot.settings.defaultInstallRoot);
+    setOssExcludeDev(ossSnapshot.settings.excludeDevToolchains);
+    setOssAutoCheck(ossSnapshot.settings.autoCheckUpdates);
+  }, [ossSnapshot?.settings]);
+
+  const handleSaveOssSettings = async (patOverride?: string | null) => {
+    setSavingOss(true);
+    try {
+      const next = await ossApi.updateSettings({
+        scanDirs: ossScanDirs,
+        defaultInstallRoot: ossInstallRoot,
+        excludeDevToolchains: ossExcludeDev,
+        autoCheckUpdates: ossAutoCheck,
+        manualPat:
+          patOverride !== undefined
+            ? patOverride
+            : ossPatDraft.trim()
+              ? ossPatDraft.trim()
+              : null,
+      });
+      onOssSnapshotChange(next);
+      setOssPatDraft('');
+      onNotify('success', '开源软件设置已保存');
+    } catch (e) {
+      onNotify('error', String(e));
+    } finally {
+      setSavingOss(false);
+    }
+  };
 
   const scanSystemProxy = async (notify = false) => {
     setScanningProxy(true);
@@ -400,6 +463,188 @@ export function SettingsView({
               />
             </label>
           </div>
+        </GlassCard>
+
+        {/* GitHub Open-Source Software Management */}
+        <GlassCard className="space-y-3.5 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Boxes className="h-4 w-4 text-[#007AFF] dark:text-[#4EA8FF]" />
+              <span className="text-[14px] font-medium">开源软件管理</span>
+              {ossSnapshot && (
+                <span className="rounded-full bg-black/[0.05] px-2 py-0.5 font-mono-code text-[11px] text-[#636C7A] dark:bg-white/[0.08] dark:text-[#98A4B8]">
+                  {ossSnapshot.auth.source === 'manualPat'
+                    ? '认证: 手动 PAT'
+                    : ossSnapshot.auth.source === 'ghCli'
+                      ? `认证: gh (${ossSnapshot.auth.ghAccount ?? '已登录'})`
+                      : '认证: 匿名 (60/h)'}
+                </span>
+              )}
+            </div>
+            <GlassButton
+              size="sm"
+              material="tinted"
+              disabled={savingOss}
+              onClick={() => void handleSaveOssSettings()}
+              icon={<Save />}
+              iconPosition="start"
+              className="bg-[#007AFF] px-3.5! text-white"
+            >
+              {savingOss ? '保存中…' : '保存开源设置'}
+            </GlassButton>
+          </div>
+
+          <div className="space-y-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-[#636C7A] dark:text-[#98A4B8]">
+                便携与工具扫描目录（自动排除 HengApps）
+              </span>
+              <GlassButton
+                size="sm"
+                onClick={async () => {
+                  const dir = await pickFolder(ossInstallRoot);
+                  if (dir && !ossScanDirs.includes(dir)) {
+                    setOssScanDirs([...ossScanDirs, dir]);
+                  }
+                }}
+                icon={<Plus />}
+                iconPosition="start"
+                className="px-2.5!"
+              >
+                添加目录
+              </GlassButton>
+            </div>
+            <div className="space-y-1.5">
+              {ossScanDirs.map((dir) => (
+                <div
+                  key={dir}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-black/[0.03] px-3 py-1.5 font-mono-code text-[12px] dark:bg-white/[0.05]"
+                >
+                  <span className="truncate">{dir}</span>
+                  {ossScanDirs.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setOssScanDirs(ossScanDirs.filter((d) => d !== dir))}
+                      className="cursor-pointer text-rose-500 hover:opacity-80"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-[12px] font-medium text-[#636C7A] dark:text-[#98A4B8]">
+              从 GitHub 新装软件默认根目录（下载暂存同步落盘至此目录 .downloads）
+            </span>
+            <div className="flex gap-2">
+              <GlassInput
+                size="sm"
+                value={ossInstallRoot}
+                onValueChange={setOssInstallRoot}
+                className="flex-1 font-mono-code"
+              />
+              <GlassButton
+                size="sm"
+                onClick={async () => {
+                  const dir = await pickFolder(ossInstallRoot);
+                  if (dir) setOssInstallRoot(dir);
+                }}
+                className="px-3.5!"
+              >
+                选择目录
+              </GlassButton>
+            </div>
+          </label>
+
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="text-[13px] font-medium">
+              默认排除核心开发工具链（Git / Node / Python / VS Code 等）
+            </div>
+            <Switch
+              size="sm"
+              theme={theme}
+              label=""
+              checked={ossExcludeDev}
+              onChange={setOssExcludeDev}
+            />
+          </div>
+
+          <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="text-[13px] font-medium">后台每 6 小时自动检查开源软件更新</div>
+            <Switch
+              size="sm"
+              theme={theme}
+              label=""
+              checked={ossAutoCheck}
+              onChange={setOssAutoCheck}
+            />
+          </div>
+
+          <div className="space-y-1.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#636C7A] dark:text-[#98A4B8]">
+                <KeyRound className="h-3.5 w-3.5" />
+                手动 GitHub PAT（可选，留空默认自动复用 gh CLI；DPAPI 加密保存）
+              </span>
+              {ossSnapshot?.settings.hasManualPat && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveOssSettings('')}
+                  className="cursor-pointer text-[11px] text-rose-600 hover:underline dark:text-rose-400"
+                >
+                  清除已保存 PAT
+                </button>
+              )}
+            </div>
+            <GlassInput
+              size="sm"
+              type="password"
+              value={ossPatDraft}
+              onValueChange={setOssPatDraft}
+              placeholder={
+                ossSnapshot?.settings.hasManualPat
+                  ? '已加密保存手动 PAT（输入新值覆盖，或点击右上清除）'
+                  : 'ghp_...（可不填，默认走本机 gh CLI 认证）'
+              }
+              className="w-full font-mono-code"
+            />
+          </div>
+
+          {ossSnapshot && ossSnapshot.ignored.length > 0 && (
+            <div className="space-y-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+              <div className="text-[12px] font-medium text-[#636C7A] dark:text-[#98A4B8]">
+                已忽略的软件（{ossSnapshot.ignored.length}）
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {ossSnapshot.ignored.map((ig) => (
+                  <span
+                    key={ig.key}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 py-1 text-[11px] dark:bg-white/[0.08]"
+                  >
+                    <span>{ig.displayName}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const next = await ossApi.restoreIgnored(ig.key);
+                          onOssSnapshotChange(next);
+                          onNotify('success', `已恢复 ${ig.displayName}，重新扫描后生效`);
+                        } catch (e) {
+                          onNotify('error', String(e));
+                        }
+                      }}
+                      className="cursor-pointer text-[#007AFF] hover:underline dark:text-[#4EA8FF]"
+                    >
+                      恢复
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </GlassCard>
 
         {/* Paths */}

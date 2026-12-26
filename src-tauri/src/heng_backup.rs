@@ -119,6 +119,7 @@ fn should_skip_relative(rel: &Path, include_internal_backups: bool) -> bool {
         if name.eq_ignore_ascii_case("backups")
             || name.eq_ignore_ascii_case("restore-backups")
             || name.eq_ignore_ascii_case("icons")
+            || name.eq_ignore_ascii_case("oss_cache.json")
         {
             return true;
         }
@@ -552,6 +553,7 @@ mod tests {
             heng_doc_dir_name: Some("GlaRelay".into()),
             source_icon_path: None,
             probe: ServiceProbeConfig::default(),
+            oss_app_id: None,
             hidden: false,
             order: 0,
         };
