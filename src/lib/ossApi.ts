@@ -52,6 +52,8 @@ export const ossApi = {
     }),
   removeAppRecord: (appId: string) =>
     invoke<OssDashboardSnapshot>('remove_oss_app_record', { appId }),
+  reorderApps: (appIds: string[]) =>
+    invoke<OssDashboardSnapshot>('reorder_oss_apps', { appIds }),
   updateApp: (input: UpdateOssAppInput) =>
     invoke<OssDashboardSnapshot>('update_oss_app', { input }),
   skipAppVersion: (appId: string, version: string | null) =>
