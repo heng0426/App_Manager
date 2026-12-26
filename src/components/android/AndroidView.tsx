@@ -450,11 +450,17 @@ export function AndroidView({
                 {devices.map((dev) => {
                   const selected = dev.serial === selectedSerial;
                   const online = dev.state === 'device';
+                  const displayName = dev.deviceName ?? dev.model ?? dev.serial;
+                  const tooltipText =
+                    dev.model && dev.deviceName && dev.model !== dev.deviceName
+                      ? `${dev.model} · ${dev.serial}`
+                      : dev.serial;
                   return (
                     <button
                       key={dev.serial}
                       type="button"
                       onClick={() => void handleSelectDevice(dev.serial)}
+                      data-tooltip={tooltipText}
                       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition ${
                         selected
                           ? 'border-[#007AFF]/45 bg-[#007AFF]/14 font-medium text-[#007AFF] dark:text-[#5AC8FA]'
@@ -468,7 +474,7 @@ export function AndroidView({
                       ) : (
                         <Usb className="h-3.5 w-3.5" />
                       )}
-                      <span>{dev.model ?? dev.serial}</span>
+                      <span>{displayName}</span>
                       {dev.androidVersion && (
                         <span className="text-[11px] opacity-75">Android {dev.androidVersion}</span>
                       )}
@@ -696,26 +702,48 @@ export function AndroidView({
       <WifiAdbDialog
         open={wifiOpen}
         devices={devices}
-        recentEndpoints={snap?.recentWifiEndpoints ?? []}
+        recentDevices={snap?.recentWifiDevices ?? []}
         onOpenChange={setWifiOpen}
         onConnect={async (ep) => {
           selectionGenRef.current += 1;
           const next = await api.adbConnectWifi(ep);
           setSnap(next);
-          onNotify('success', `已连接无线设备 ${ep}`);
+          const connected = next.devices.find(
+            (d) => d.serial === next.selectedSerial || d.serial === ep,
+          );
+          const label = connected?.deviceName ?? connected?.model;
+          onNotify(
+            'success',
+            label
+              ? `已连接 ${label} (${connected?.serial ?? ep})`
+              : `已连接无线设备 ${connected?.serial ?? ep}`,
+          );
         }}
         onPair={(ep, code) => api.adbPairWifi(ep, code)}
         onDisconnect={async (ep) => {
+          const prevDev = devices.find((d) => d.serial === ep);
+          const label = prevDev?.deviceName ?? prevDev?.model;
           selectionGenRef.current += 1;
           const next = await api.adbDisconnectWifi(ep);
           setSnap(next);
-          onNotify('info', `已断开 ${ep}`);
+          onNotify('info', label ? `已断开 ${label} (${ep})` : `已断开 ${ep}`);
         }}
         onEnableUsbWifi={async (usbSerial) => {
           selectionGenRef.current += 1;
           const next = await api.adbEnableUsbWifi(usbSerial);
           setSnap(next);
-          onNotify('success', `已切换为无线调试 (${next.selectedSerial ?? '5555'})`);
+          const connected = next.devices.find((d) => d.serial === next.selectedSerial);
+          const label = connected?.deviceName ?? connected?.model;
+          onNotify(
+            'success',
+            label
+              ? `已切换 ${label} 为无线调试 (${next.selectedSerial ?? '5555'})`
+              : `已切换为无线调试 (${next.selectedSerial ?? '5555'})`,
+          );
+        }}
+        onRemoveRecent={async (endpoints) => {
+          const updated = await api.removeRecentWifiDevices(endpoints);
+          setSnap((prev) => (prev ? { ...prev, recentWifiDevices: updated } : prev));
         }}
       />
 

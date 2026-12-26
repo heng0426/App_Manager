@@ -1346,9 +1346,11 @@ pub async fn update_settings(
         let hotkey_changed = cfg.settings.global_hotkey != settings.global_hotkey;
         let autostart_changed = cfg.settings.autostart_enabled != settings.autostart_enabled;
 
-        // Preserve backend-managed update metadata (skippedVersion / lastCheckedAt)
+        // Preserve backend-managed update metadata and Android wireless device state
         settings.update.skipped_version = cfg.settings.update.skipped_version.clone();
         settings.update.last_checked_at = cfg.settings.update.last_checked_at;
+        settings.android.selected_device_serial = cfg.settings.android.selected_device_serial.clone();
+        settings.android.recent_wifi_devices = cfg.settings.android.recent_wifi_devices.clone();
         cfg.settings = settings.clone();
         (ws_changed, deploy_changed, hotkey_changed, autostart_changed)
     };

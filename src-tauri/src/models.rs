@@ -137,6 +137,20 @@ fn default_group_color() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RecentWifiDevice {
+    pub endpoint: String,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub last_connected_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AndroidSettings {
     #[serde(default = "default_true")]
     pub auto_launch_after_install: bool,
@@ -151,7 +165,7 @@ pub struct AndroidSettings {
     #[serde(default)]
     pub selected_device_serial: Option<String>,
     #[serde(default)]
-    pub recent_wifi_endpoints: Vec<String>,
+    pub recent_wifi_devices: Vec<RecentWifiDevice>,
 }
 
 fn default_true() -> bool {
@@ -167,7 +181,7 @@ impl Default for AndroidSettings {
             gradle_user_home: String::new(),
             android_user_home: String::new(),
             selected_device_serial: None,
-            recent_wifi_endpoints: Vec::new(),
+            recent_wifi_devices: Vec::new(),
         }
     }
 }
@@ -580,6 +594,10 @@ pub struct AdbDevice {
     pub transport: String,
     pub android_version: Option<String>,
     pub battery_level: Option<u8>,
+    #[serde(default)]
+    pub hardware_serial: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -632,7 +650,7 @@ pub struct AndroidDashboardSnapshot {
     pub selected_serial: Option<String>,
     pub toolchain: AndroidToolchainStatus,
     pub apps: Vec<AndroidAppView>,
-    pub recent_wifi_endpoints: Vec<String>,
+    pub recent_wifi_devices: Vec<RecentWifiDevice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

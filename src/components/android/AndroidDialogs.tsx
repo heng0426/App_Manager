@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -6,9 +6,11 @@ import {
   FolderCode,
   Loader2,
   PlugZap,
+  Smartphone,
   Unplug,
   Usb,
   Wifi,
+  X,
 } from 'lucide-react';
 import { GlassButton } from '@/components/liquid-glass/glass-button';
 import {
@@ -25,6 +27,7 @@ import type {
   AdbDevice,
   AndroidApkMetadata,
   AndroidLogcatSnapshot,
+  RecentWifiDevice,
 } from '@/types';
 
 // ===== 1. Add Android Project / APK Dialog =====
@@ -263,26 +266,39 @@ export function AddAndroidDialog({
 
 // ===== 2. Wireless ADB Dialog =====
 
+function getDeviceLabel(dev: {
+  deviceName?: string | null;
+  model?: string | null;
+}): string | null {
+  const name = dev.deviceName?.trim();
+  if (name) return name;
+  const model = dev.model?.trim();
+  if (model) return model;
+  return null;
+}
+
 interface WifiAdbDialogProps {
   open: boolean;
   devices: AdbDevice[];
-  recentEndpoints: string[];
+  recentDevices: RecentWifiDevice[];
   onOpenChange: (open: boolean) => void;
   onConnect: (endpoint: string) => Promise<void>;
   onPair: (endpoint: string, code: string) => Promise<string>;
   onDisconnect: (endpoint: string) => Promise<void>;
   onEnableUsbWifi: (usbSerial: string) => Promise<void>;
+  onRemoveRecent: (endpoints: string[]) => Promise<void>;
 }
 
 export function WifiAdbDialog({
   open,
   devices,
-  recentEndpoints,
+  recentDevices,
   onOpenChange,
   onConnect,
   onPair,
   onDisconnect,
   onEnableUsbWifi,
+  onRemoveRecent,
 }: WifiAdbDialogProps) {
   const [tab, setTab] = useState<'connect' | 'pair'>('connect');
   const [endpoint, setEndpoint] = useState('');
@@ -290,17 +306,30 @@ export function WifiAdbDialog({
   const [pairCode, setPairCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const wasOpenRef = useRef(false);
 
   const usbDevices = devices.filter((d) => d.transport === 'usb' && d.state === 'device');
   const wifiDevices = devices.filter((d) => d.transport === 'wifi');
+  const onlineWifiDevices = wifiDevices.filter((d) => d.state === 'device');
+
+  const visibleRecentDevices = recentDevices.filter(
+    (item) =>
+      !onlineWifiDevices.some(
+        (d) =>
+          d.serial.toLowerCase() === item.endpoint.toLowerCase() ||
+          (Boolean(item.deviceId) &&
+            Boolean(d.hardwareSerial) &&
+            d.hardwareSerial!.toLowerCase() === item.deviceId!.toLowerCase()),
+      ),
+  );
 
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setMsg(null);
-    if (!endpoint && recentEndpoints.length > 0) {
-      setEndpoint(recentEndpoints[0]);
-    }
-  }, [open, recentEndpoints]);
+    setEndpoint(visibleRecentDevices[0]?.endpoint ?? '');
+  }, [open, visibleRecentDevices]);
 
   const runAction = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -312,6 +341,14 @@ export function WifiAdbDialog({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleConnectInput = () => {
+    if (busy || !endpoint.trim()) return;
+    void runAction(async () => {
+      await onConnect(endpoint.trim());
+      onOpenChange(false);
+    });
   };
 
   return (
@@ -342,6 +379,12 @@ export function WifiAdbDialog({
                   size="sm"
                   value={endpoint}
                   onValueChange={setEndpoint}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleConnectInput();
+                    }
+                  }}
                   placeholder="例如 192.168.1.100:5555"
                   className="flex-1 font-mono-code"
                 />
@@ -349,38 +392,110 @@ export function WifiAdbDialog({
                   size="sm"
                   material="tinted"
                   disabled={busy || !endpoint.trim()}
-                  onClick={() =>
-                    void runAction(async () => {
-                      await onConnect(endpoint.trim());
-                      onOpenChange(false);
-                    })
-                  }
+                  onClick={handleConnectInput}
                   className="bg-[#007AFF] px-4! text-white"
                 >
                   {busy ? '连接中…' : '连接'}
                 </GlassButton>
               </div>
 
-              {recentEndpoints.length > 0 && (
+              {visibleRecentDevices.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[#6E7787]">最近连接</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {recentEndpoints.map((ep) => (
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-medium text-[#6E7787]">最近连接</div>
+                    {visibleRecentDevices.length > 1 && (
                       <button
-                        key={ep}
                         type="button"
                         disabled={busy}
                         onClick={() =>
                           void runAction(async () => {
-                            await onConnect(ep);
-                            onOpenChange(false);
+                            const targets = visibleRecentDevices.map((d) => d.endpoint);
+                            await onRemoveRecent(targets);
+                            if (
+                              targets.some(
+                                (t) => t.toLowerCase() === endpoint.trim().toLowerCase(),
+                              )
+                            ) {
+                              setEndpoint('');
+                            }
                           })
                         }
-                        className="cursor-pointer rounded-full border border-black/[0.08] bg-white/65 px-2.5 py-1 font-mono-code text-[11px] transition hover:border-[#007AFF]/40 hover:text-[#007AFF] dark:border-white/[0.1] dark:bg-white/[0.06]"
+                        className="cursor-pointer text-[11px] text-[#7D8796] transition hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-rose-400"
                       >
-                        {ep}
+                        清空
                       </button>
-                    ))}
+                    )}
+                  </div>
+                  <div className="max-h-44 space-y-1.5 overflow-x-hidden overflow-y-auto">
+                    {visibleRecentDevices.map((item) => {
+                      const label = getDeviceLabel(item);
+                      const showSubModel = Boolean(
+                        item.deviceName?.trim() &&
+                          item.model?.trim() &&
+                          item.deviceName.trim() !== item.model.trim(),
+                      );
+                      return (
+                        <div
+                          key={item.endpoint}
+                          className="flex items-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/60 py-1.5 pr-1.5 pl-3 transition hover:border-[#007AFF]/35 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:border-[#0A84FF]/40"
+                        >
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setEndpoint(item.endpoint);
+                              void runAction(async () => {
+                                await onConnect(item.endpoint);
+                                onOpenChange(false);
+                              });
+                            }}
+                            data-tooltip={
+                              showSubModel
+                                ? `点击连接 · ${item.model} (${item.endpoint})`
+                                : `点击连接 ${item.endpoint}`
+                            }
+                            className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#7D8796] transition group-hover:text-[#007AFF]" />
+                            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              {label ? (
+                                <>
+                                  <span className="truncate text-[12px] font-medium transition group-hover:text-[#007AFF]">
+                                    {label}
+                                  </span>
+                                  <span className="font-mono-code text-[11px] text-[#7D8796] dark:text-[#8E9AB0]">
+                                    {item.endpoint}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="font-mono-code text-[12px] font-medium transition group-hover:text-[#007AFF]">
+                                  {item.endpoint}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={`移除 ${label ?? item.endpoint}`}
+                            data-tooltip="移除记录"
+                            onClick={() =>
+                              void runAction(async () => {
+                                await onRemoveRecent([item.endpoint]);
+                                if (
+                                  endpoint.trim().toLowerCase() === item.endpoint.toLowerCase()
+                                ) {
+                                  setEndpoint('');
+                                }
+                              })
+                            }
+                            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#8B95A5] transition hover:bg-rose-500/12 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -389,33 +504,36 @@ export function WifiAdbDialog({
                 <div className="space-y-1.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
                   <div className="text-[11px] font-medium text-[#6E7787]">USB 一键转 Wi-Fi (5555)</div>
                   <div className="space-y-1.5">
-                    {usbDevices.map((d) => (
-                      <div
-                        key={d.serial}
-                        className="flex items-center justify-between rounded-xl border border-black/[0.07] bg-white/60 px-3 py-2 dark:border-white/[0.08] dark:bg-white/[0.04]"
-                      >
-                        <div className="flex items-center gap-2 text-[12px]">
-                          <Usb className="h-3.5 w-3.5 text-[#007AFF]" />
-                          <span className="font-medium">{d.model ?? d.serial}</span>
-                          <span className="font-mono-code text-[11px] text-[#7D8796]">
-                            {d.serial}
-                          </span>
-                        </div>
-                        <GlassButton
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAction(async () => {
-                              await onEnableUsbWifi(d.serial);
-                              onOpenChange(false);
-                            })
-                          }
-                          className="px-3!"
+                    {usbDevices.map((d) => {
+                      const label = getDeviceLabel(d);
+                      return (
+                        <div
+                          key={d.serial}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/60 px-3 py-2 dark:border-white/[0.08] dark:bg-white/[0.04]"
                         >
-                          转无线
-                        </GlassButton>
-                      </div>
-                    ))}
+                          <div className="flex min-w-0 items-center gap-2 text-[12px]">
+                            <Usb className="h-3.5 w-3.5 shrink-0 text-[#007AFF]" />
+                            <span className="truncate font-medium">{label ?? d.serial}</span>
+                            <span className="font-mono-code text-[11px] text-[#7D8796]">
+                              {d.serial}
+                            </span>
+                          </div>
+                          <GlassButton
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              void runAction(async () => {
+                                await onEnableUsbWifi(d.serial);
+                                onOpenChange(false);
+                              })
+                            }
+                            className="shrink-0 px-3!"
+                          >
+                            转无线
+                          </GlassButton>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -424,27 +542,48 @@ export function WifiAdbDialog({
                 <div className="space-y-1.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
                   <div className="text-[11px] font-medium text-[#6E7787]">已连无线设备</div>
                   <div className="space-y-1.5">
-                    {wifiDevices.map((d) => (
-                      <div
-                        key={d.serial}
-                        className="flex items-center justify-between rounded-xl border border-black/[0.07] bg-white/60 px-3 py-2 dark:border-white/[0.08] dark:bg-white/[0.04]"
-                      >
-                        <div className="flex items-center gap-2 text-[12px]">
-                          <Wifi className="h-3.5 w-3.5 text-emerald-500" />
-                          <span className="font-mono-code">{d.serial}</span>
-                        </div>
-                        <GlassButton
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => void runAction(() => onDisconnect(d.serial))}
-                          icon={<Unplug />}
-                          iconPosition="start"
-                          className="px-2.5! text-rose-600 dark:text-rose-400"
+                    {wifiDevices.map((d) => {
+                      const label = getDeviceLabel(d);
+                      return (
+                        <div
+                          key={d.serial}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/60 px-3 py-2 dark:border-white/[0.08] dark:bg-white/[0.04]"
                         >
-                          断开
-                        </GlassButton>
-                      </div>
-                    ))}
+                          <div className="flex min-w-0 items-center gap-2 text-[12px]">
+                            <Wifi
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                d.state === 'device' ? 'text-emerald-500' : 'text-amber-500'
+                              }`}
+                            />
+                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              {label && <span className="truncate font-medium">{label}</span>}
+                              <span
+                                className={`font-mono-code ${
+                                  label ? 'text-[11px] text-[#7D8796] dark:text-[#8E9AB0]' : ''
+                                }`}
+                              >
+                                {d.serial}
+                              </span>
+                              {d.state !== 'device' && (
+                                <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-700 dark:text-amber-300">
+                                  {d.state}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <GlassButton
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void runAction(() => onDisconnect(d.serial))}
+                            icon={<Unplug />}
+                            iconPosition="start"
+                            className="shrink-0 px-2.5! text-rose-600 dark:text-rose-400"
+                          >
+                            断开
+                          </GlassButton>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

@@ -2,7 +2,8 @@ use crate::android_adb::{
     capture_android_crash_log, clear_android_app_data, connect_wifi_device,
     disconnect_wifi_device, enable_usb_wifi_debugging, force_stop_android_app,
     inspect_device_apps, install_apk_on_device, launch_android_app, list_adb_devices,
-    pair_wifi_device, uninstall_android_app, InstallOutcome,
+    normalize_wifi_endpoint, pair_wifi_device, probe_adb_device_identity, uninstall_android_app,
+    InstallOutcome,
 };
 use crate::android_discovery::{
     archive_android_apk, build_gradle_env_vars, compute_default_archive_apk_path,
@@ -13,9 +14,10 @@ use crate::commands::{refresh_and_emit_dashboard, AppState, EVENT_BUILD_LOG};
 use crate::git_build::{current_head_commit, resolve_clean_head_for_mark, CREATE_NO_WINDOW};
 use crate::icon_extractor::resolve_android_icon_data_url;
 use crate::models::{
-    AddAndroidApkInput, AddAndroidProjectInput, AndroidApkMetadata, AndroidApp, AndroidAppView,
-    AndroidBuildVariant, AndroidDashboardSnapshot, AndroidInstallResult, AndroidLogcatSnapshot,
-    AndroidSourceKind, BuildLogEvent, BuildStage, BuildTaskSummary, UpdateAndroidAppInput,
+    AdbDevice, AddAndroidApkInput, AddAndroidProjectInput, AndroidApkMetadata, AndroidApp,
+    AndroidAppView, AndroidBuildVariant, AndroidDashboardSnapshot, AndroidInstallResult,
+    AndroidLogcatSnapshot, AndroidSourceKind, BuildLogEvent, BuildStage, BuildTaskSummary,
+    RecentWifiDevice, UpdateAndroidAppInput,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -61,16 +63,167 @@ pub async fn resolve_online_adb_serial(
     serial.ok_or_else(|| "未检测到在线的 Android 真机".to_string())
 }
 
-fn push_recent_wifi(endpoints: &mut Vec<String>, endpoint: &str) {
-    let ep = endpoint.trim().to_string();
+const MAX_RECENT_WIFI_DEVICES: usize = 6;
+
+fn upsert_recent_wifi_device(
+    list: &mut Vec<RecentWifiDevice>,
+    endpoint: &str,
+    device_id: Option<String>,
+    device_name: Option<String>,
+    model: Option<String>,
+    now_ts: i64,
+) -> bool {
+    let ep = normalize_wifi_endpoint(endpoint);
     if ep.is_empty() {
-        return;
+        return false;
     }
-    endpoints.retain(|item| !item.eq_ignore_ascii_case(&ep));
-    endpoints.insert(0, ep);
-    if endpoints.len() > 6 {
-        endpoints.truncate(6);
+    let norm_id = device_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let norm_name = device_name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let norm_model = model
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let prev_match = list.iter().find(|item| {
+        item.endpoint.eq_ignore_ascii_case(&ep)
+            || norm_id.as_deref().is_some_and(|id| {
+                item.device_id
+                    .as_deref()
+                    .is_some_and(|old| old.eq_ignore_ascii_case(id))
+            })
+    });
+
+    let merged = RecentWifiDevice {
+        endpoint: ep.clone(),
+        device_id: norm_id.or_else(|| prev_match.and_then(|m| m.device_id.clone())),
+        device_name: norm_name.or_else(|| prev_match.and_then(|m| m.device_name.clone())),
+        model: norm_model.or_else(|| prev_match.and_then(|m| m.model.clone())),
+        last_connected_at: now_ts,
+    };
+
+    let dedup_id = merged.device_id.clone();
+    let mut next = Vec::with_capacity(list.len() + 1);
+    next.push(merged);
+    for item in list.iter() {
+        if item.endpoint.eq_ignore_ascii_case(&ep) {
+            continue;
+        }
+        if let (Some(new_id), Some(old_id)) = (dedup_id.as_deref(), item.device_id.as_deref()) {
+            if new_id.eq_ignore_ascii_case(old_id) {
+                continue;
+            }
+        }
+        next.push(item.clone());
     }
+    if next.len() > MAX_RECENT_WIFI_DEVICES {
+        next.truncate(MAX_RECENT_WIFI_DEVICES);
+    }
+    if *list == next {
+        return false;
+    }
+    *list = next;
+    true
+}
+
+fn reconcile_online_wifi_devices(
+    list: &mut Vec<RecentWifiDevice>,
+    devices: &[AdbDevice],
+    now_ts: i64,
+) -> bool {
+    let mut changed = false;
+    for dev in devices {
+        if dev.transport != "wifi" || dev.state != "device" || !dev.serial.contains(':') {
+            continue;
+        }
+        let ep = normalize_wifi_endpoint(&dev.serial);
+        if ep.is_empty() {
+            continue;
+        }
+        let dev_id = dev
+            .hardware_serial
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let dev_name = dev
+            .device_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let dev_model = dev
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let exact_idx = list
+            .iter()
+            .position(|item| item.endpoint.eq_ignore_ascii_case(&ep));
+        let has_dup_id = dev_id.is_some_and(|id| {
+            list.iter().enumerate().any(|(idx, item)| {
+                Some(idx) != exact_idx
+                    && item
+                        .device_id
+                        .as_deref()
+                        .is_some_and(|old| old.eq_ignore_ascii_case(id))
+            })
+        });
+
+        if let Some(idx) = exact_idx {
+            let existing = &list[idx];
+            let id_same = dev_id.is_none() || existing.device_id.as_deref() == dev_id;
+            let name_same = dev_name.is_none() || existing.device_name.as_deref() == dev_name;
+            let model_same = dev_model.is_none() || existing.model.as_deref() == dev_model;
+            if id_same && name_same && model_same && !has_dup_id {
+                continue;
+            }
+            let keep_ts = if existing.last_connected_at > 0 {
+                existing.last_connected_at
+            } else {
+                now_ts
+            };
+            let merged_id = dev_id
+                .map(str::to_string)
+                .or_else(|| existing.device_id.clone());
+            let merged_name = dev_name
+                .map(str::to_string)
+                .or_else(|| existing.device_name.clone());
+            let merged_model = dev_model
+                .map(str::to_string)
+                .or_else(|| existing.model.clone());
+            list[idx] = RecentWifiDevice {
+                endpoint: ep.clone(),
+                device_id: merged_id.clone(),
+                device_name: merged_name,
+                model: merged_model,
+                last_connected_at: keep_ts,
+            };
+            if let Some(ref id) = merged_id {
+                let keep_ep = ep.clone();
+                list.retain(|item| {
+                    item.endpoint.eq_ignore_ascii_case(&keep_ep)
+                        || item
+                            .device_id
+                            .as_deref()
+                            .map(|old| !old.eq_ignore_ascii_case(id))
+                            .unwrap_or(true)
+                });
+            }
+            changed = true;
+        } else if upsert_recent_wifi_device(
+            list,
+            &ep,
+            dev_id.map(str::to_string),
+            dev_name.map(str::to_string),
+            dev_model.map(str::to_string),
+            now_ts,
+        ) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn build_android_snapshot_blocking(
@@ -172,12 +325,25 @@ pub fn build_android_snapshot_blocking(
     }
     views.sort_by_key(|v| v.app.order);
 
+    let (recent_wifi_devices, need_persist_recent) = {
+        let mut cfg_w = state.config.write().unwrap();
+        let changed = reconcile_online_wifi_devices(
+            &mut cfg_w.settings.android.recent_wifi_devices,
+            &devices,
+            chrono::Utc::now().timestamp(),
+        );
+        (cfg_w.settings.android.recent_wifi_devices.clone(), changed)
+    };
+    if need_persist_recent {
+        let _ = state.persist_config_public();
+    }
+
     AndroidDashboardSnapshot {
         devices,
         selected_serial,
         toolchain,
         apps: views,
-        recent_wifi_endpoints: cfg.settings.android.recent_wifi_endpoints,
+        recent_wifi_devices,
     }
 }
 
@@ -251,16 +417,29 @@ pub async fn adb_connect_wifi(
     endpoint: String,
 ) -> Result<AndroidDashboardSnapshot, String> {
     let adb = require_adb_path(&app.state::<AppState>())?;
-    let ep = endpoint.trim().to_string();
+    let ep = normalize_wifi_endpoint(&endpoint);
+    if ep.is_empty() {
+        return Err("请输入无线调试地址（如 192.168.1.100:5555）".to_string());
+    }
     let ep_run = ep.clone();
-    tokio::task::spawn_blocking(move || connect_wifi_device(&adb, &ep_run))
-        .await
-        .map_err(|e| format!("无线连接异常: {e}"))??;
+    let identity = tokio::task::spawn_blocking(move || {
+        connect_wifi_device(&adb, &ep_run)?;
+        Ok::<_, String>(probe_adb_device_identity(&adb, &ep_run))
+    })
+    .await
+    .map_err(|e| format!("无线连接异常: {e}"))??;
 
     {
         let st = app.state::<AppState>();
         let mut cfg = st.config.write().unwrap();
-        push_recent_wifi(&mut cfg.settings.android.recent_wifi_endpoints, &ep);
+        upsert_recent_wifi_device(
+            &mut cfg.settings.android.recent_wifi_devices,
+            &ep,
+            identity.hardware_serial,
+            identity.device_name,
+            identity.model,
+            chrono::Utc::now().timestamp(),
+        );
         cfg.settings.android.selected_device_serial = Some(ep.clone());
         st.next_android_selection_seq();
     }
@@ -268,6 +447,35 @@ pub async fn adb_connect_wifi(
     emit_android_snapshot(&app, Some(ep))
         .await
         .ok_or_else(|| "刷新设备列表失败".to_string())
+}
+
+#[tauri::command]
+pub fn remove_recent_wifi_devices(
+    state: State<'_, AppState>,
+    endpoints: Vec<String>,
+) -> Result<Vec<RecentWifiDevice>, String> {
+    let targets: Vec<String> = endpoints
+        .into_iter()
+        .flat_map(|ep| {
+            let raw = ep.trim().to_string();
+            let norm = normalize_wifi_endpoint(&raw);
+            [raw, norm]
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    let updated = {
+        let mut cfg = state.config.write().unwrap();
+        if !targets.is_empty() {
+            cfg.settings.android.recent_wifi_devices.retain(|item| {
+                !targets
+                    .iter()
+                    .any(|t| item.endpoint.eq_ignore_ascii_case(t))
+            });
+        }
+        cfg.settings.android.recent_wifi_devices.clone()
+    };
+    state.persist_config_public()?;
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -315,14 +523,22 @@ pub async fn adb_enable_usb_wifi(
     usb_serial: String,
 ) -> Result<AndroidDashboardSnapshot, String> {
     let adb = require_adb_path(&app.state::<AppState>())?;
-    let endpoint = tokio::task::spawn_blocking(move || enable_usb_wifi_debugging(&adb, &usb_serial))
-        .await
-        .map_err(|e| format!("USB 转无线调试异常: {e}"))??;
+    let (endpoint, identity) =
+        tokio::task::spawn_blocking(move || enable_usb_wifi_debugging(&adb, &usb_serial))
+            .await
+            .map_err(|e| format!("USB 转无线调试异常: {e}"))??;
 
     {
         let st = app.state::<AppState>();
         let mut cfg = st.config.write().unwrap();
-        push_recent_wifi(&mut cfg.settings.android.recent_wifi_endpoints, &endpoint);
+        upsert_recent_wifi_device(
+            &mut cfg.settings.android.recent_wifi_devices,
+            &endpoint,
+            identity.hardware_serial,
+            identity.device_name,
+            identity.model,
+            chrono::Utc::now().timestamp(),
+        );
         cfg.settings.android.selected_device_serial = Some(endpoint.clone());
         st.next_android_selection_seq();
     }
@@ -1321,4 +1537,99 @@ pub async fn capture_android_crash_log_cmd(
     tokio::task::spawn_blocking(move || capture_android_crash_log(&adb, &device_serial, &pkg))
         .await
         .map_err(|e| format!("抓取崩溃日志异常: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_wifi_dev(
+        serial: &str,
+        state: &str,
+        hw_serial: Option<&str>,
+        name: Option<&str>,
+        model: Option<&str>,
+    ) -> AdbDevice {
+        AdbDevice {
+            serial: serial.to_string(),
+            state: state.to_string(),
+            model: model.map(str::to_string),
+            product: None,
+            transport: "wifi".to_string(),
+            android_version: Some("15".to_string()),
+            battery_level: Some(80),
+            hardware_serial: hw_serial.map(str::to_string),
+            device_name: name.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn upsert_deduplicates_same_device_when_ip_changes() {
+        let mut list = Vec::new();
+        assert!(upsert_recent_wifi_device(
+            &mut list,
+            "192.168.5.20:5555",
+            Some("6fb39951".to_string()),
+            Some("踏雪。的Mi 11".to_string()),
+            Some("M2011K2C".to_string()),
+            100,
+        ));
+        assert!(upsert_recent_wifi_device(
+            &mut list,
+            "192.168.5.88:5555",
+            Some("pixel-001".to_string()),
+            Some("Pixel 8".to_string()),
+            Some("Pixel 8".to_string()),
+            110,
+        ));
+        // Same Mi 11 reconnects with a new DHCP IP
+        assert!(upsert_recent_wifi_device(
+            &mut list,
+            "192.168.5.65",
+            Some("6fb39951".to_string()),
+            Some("踏雪。的Mi 11".to_string()),
+            Some("M2011K2C".to_string()),
+            120,
+        ));
+
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].endpoint, "192.168.5.65:5555");
+        assert_eq!(list[0].device_id.as_deref(), Some("6fb39951"));
+        assert_eq!(list[1].endpoint, "192.168.5.88:5555");
+        assert_eq!(list[1].device_id.as_deref(), Some("pixel-001"));
+    }
+
+    #[test]
+    fn reconcile_updates_ip_is_idempotent_and_skips_mdns() {
+        let mut list = vec![RecentWifiDevice {
+            endpoint: "192.168.5.20:5555".to_string(),
+            device_id: Some("6fb39951".to_string()),
+            device_name: Some("踏雪。的Mi 11".to_string()),
+            model: Some("M2011K2C".to_string()),
+            last_connected_at: 100,
+        }];
+        let online = vec![
+            sample_wifi_dev(
+                "192.168.5.65:5555",
+                "device",
+                Some("6fb39951"),
+                Some("踏雪。的Mi 11"),
+                Some("M2011K2C"),
+            ),
+            sample_wifi_dev(
+                "adb-6fb39951-xyz._adb-tls-connect._tcp",
+                "device",
+                Some("6fb39951"),
+                Some("踏雪。的Mi 11"),
+                Some("M2011K2C"),
+            ),
+        ];
+
+        assert!(reconcile_online_wifi_devices(&mut list, &online, 200));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].endpoint, "192.168.5.65:5555");
+
+        // Second poll with identical state must not report changes
+        assert!(!reconcile_online_wifi_devices(&mut list, &online, 205));
+    }
 }

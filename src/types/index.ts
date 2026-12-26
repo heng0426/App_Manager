@@ -65,6 +65,14 @@ export interface AppGroup {
   color: string;
 }
 
+export interface RecentWifiDevice {
+  endpoint: string;
+  deviceId: string | null;
+  deviceName: string | null;
+  model: string | null;
+  lastConnectedAt: number;
+}
+
 export interface AndroidSettings {
   autoLaunchAfterInstall: boolean;
   jdkHome: string;
@@ -72,7 +80,7 @@ export interface AndroidSettings {
   gradleUserHome: string;
   androidUserHome: string;
   selectedDeviceSerial: string | null;
-  recentWifiEndpoints: string[];
+  recentWifiDevices: RecentWifiDevice[];
 }
 
 export type ProxyMode = 'system' | 'custom' | 'direct';
@@ -373,6 +381,8 @@ export interface AdbDevice {
   transport: 'usb' | 'wifi' | string;
   androidVersion: string | null;
   batteryLevel: number | null;
+  hardwareSerial: string | null;
+  deviceName: string | null;
 }
 
 export interface AndroidDeviceAppState {
@@ -417,7 +427,7 @@ export interface AndroidDashboardSnapshot {
   selectedSerial: string | null;
   toolchain: AndroidToolchainStatus;
   apps: AndroidAppView[];
-  recentWifiEndpoints: string[];
+  recentWifiDevices: RecentWifiDevice[];
 }
 
 export interface AndroidApkMetadata {
