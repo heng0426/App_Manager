@@ -298,6 +298,7 @@ fn parse_tauri_project(
         heng_doc_dir_name,
         source_icon_path,
         probe,
+        oss_app_id: None,
         hidden: false,
         order,
     })

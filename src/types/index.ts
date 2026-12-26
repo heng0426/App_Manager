@@ -53,6 +53,7 @@ export interface ManagedApp {
   hengDocDirName: string | null;
   sourceIconPath: string | null;
   probe: ServiceProbeConfig;
+  ossAppId?: string | null;
   hidden: boolean;
   order: number;
 }
@@ -325,6 +326,7 @@ export type NavSection =
   | { kind: 'all' }
   | { kind: 'running' }
   | { kind: 'android' }
+  | { kind: 'oss' }
   | { kind: 'group'; groupId: string }
   | { kind: 'backup' }
   | { kind: 'settings' };

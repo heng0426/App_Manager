@@ -113,6 +113,8 @@ pub struct ManagedApp {
     #[serde(default)]
     pub probe: ServiceProbeConfig,
     #[serde(default)]
+    pub oss_app_id: Option<String>,
+    #[serde(default)]
     pub hidden: bool,
     #[serde(default)]
     pub order: i32,

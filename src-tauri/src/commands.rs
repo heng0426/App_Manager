@@ -427,6 +427,7 @@ pub async fn add_manual_app(
             heng_doc_dir_name: input.heng_doc_dir_name.filter(|s| !s.trim().is_empty()),
             source_icon_path: None,
             probe: input.probe,
+            oss_app_id: None,
             hidden: false,
             order: next_order,
         };

@@ -10,6 +10,7 @@
 - **场景分组与开机自启集中管控**：支持自定义场景分组（可按组设置静默拉起），一键启动或关闭整组软件；集中读写 Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启状态。
 - **开发构建联动与防清理独立部署**：自动对比仓库源码改动、产物内嵌版本（`.exe` PE 版本 / Android `output-metadata.json`）与 Git 分支合并记录，智能识别外部编译后执行 `commit → checkout → merge` 造成的 mtime 覆写并自动同步记录、消除「待重编」误报，窗口获焦/唤醒即刻刷新；一键「重编并部署」自动停止占用的旧进程 → 后台执行构建并流式输出实时日志抽屉 → 原子覆盖部署至独立运行目录（默认 `D:\Tools\HengApps\`，与 `D:\Develop\Build` 物理隔离）→ 若构建前在运行则自动重启。
 - **Android 管理与多端同源联动**：支持自动发现同级 Android Gradle 项目、ADB 有线/无线真机管理、APK 归档与装机；对同仓库多端应用（如 `Muse_Helm`）自动配对，支持卡片状态互显与一键跳转、双端联启/双端关闭、双端重编部署，以及 Monorepo 分端 Git 脏状态隔离。
+- **GitHub 开源软件全生命周期管理**：自动融合 Windows 卸载注册表、`winget` 清单、自定义工具目录（默认 `D:\Tools`，自动排除 `HengApps` 与常见开发工具链）及本地 `.git` 仓识别本机开源软件位置、GitHub 仓库与安装方式（Inno / NSIS / MSI / MSIX / 绿色解压版 / 单文件绿色版），未知目录进入待确认候选区支持按需联网联想 Top 3 仓库或一键忽略；内存动态复用 `gh` CLI 凭据（支持设置页 DPAPI 加密手动 PAT 覆盖）与 ETag 304 零配额缓存，支持 6 小时节流后台检查更新、粘贴 GitHub 链接按「安装器优先」下载安装到 D 盘、便携版自动停进程并保配置原地替换、`winget` 兜底升级、回收站安全卸载、单应用 Pre-release/跳过版本、自定义标签与换机 JSON 清单导入导出，并可一键联动至「Windows 应用 / 场景分组」。
 - **轻量服务探活与 `HengSwDoc` 配置总管**：支持本地 TCP 端口探活（自动读取 `GlaRelay` 动态 `bridgePort`）；集中统计 `<Documents>\HengSwDoc\` 各软件配置并支持勾选导出 Zip、恢复前运行进程冲突拦截与恢复前自动保护快照。
 
 ## 本地开发与构建

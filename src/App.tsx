@@ -7,6 +7,7 @@ import { AppGrid } from '@/components/AppGrid';
 import { AppTooltipHost } from '@/components/AppTooltipHost';
 import { BackupView } from '@/components/BackupView';
 import { BuildLogDrawer } from '@/components/BuildLogDrawer';
+import { OssView } from '@/components/oss/OssView';
 import { SettingsView } from '@/components/SettingsView';
 import { Sidebar } from '@/components/Sidebar';
 import { TitleBar } from '@/components/TitleBar';
@@ -26,6 +27,7 @@ import {
 import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast';
 import { api } from '@/lib/api';
 import { isBuildActive } from '@/lib/format';
+import { isOssTaskActive, ossApi } from '@/lib/ossApi';
 import { buildPairedMaps } from '@/lib/pairing';
 import { applyThemeDom, getCachedTheme, type ThemeMode } from '@/lib/theme';
 import type {
@@ -42,10 +44,12 @@ import type {
   NavSection,
   UpdateAppInput,
 } from '@/types';
+import type { OssDashboardSnapshot } from '@/types/oss';
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [androidSnapshot, setAndroidSnapshot] = useState<AndroidDashboardSnapshot | null>(null);
+  const [ossSnapshot, setOssSnapshot] = useState<OssDashboardSnapshot | null>(null);
   const [nav, setNav] = useState<NavSection>({ kind: 'all' });
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -138,10 +142,16 @@ export default function App() {
       .getAndroidDashboard(null, false)
       .then((next) => setAndroidSnapshot(next))
       .catch(() => {});
+    void ossApi
+      .getDashboard(false)
+      .then((next) => setOssSnapshot(next))
+      .catch(() => {});
     let unlistenDash: (() => void) | undefined;
     let unlistenAndroid: (() => void) | undefined;
     let unlistenBuild: (() => void) | undefined;
     let unlistenUpdate: (() => void) | undefined;
+    let unlistenOssDash: (() => void) | undefined;
+    let unlistenOssTask: (() => void) | undefined;
 
     void api
       .getAppUpdateState()
@@ -186,11 +196,38 @@ export default function App() {
         unlistenBuild = fn;
       });
 
+    void ossApi.onDashboardUpdated((next) => setOssSnapshot(next)).then((fn) => {
+      unlistenOssDash = fn;
+    });
+
+    void ossApi
+      .onTaskEvent((ev) => {
+        const task = ev.task;
+        setOssSnapshot((prev) => {
+          if (!prev) return prev;
+          const exists = prev.activeTasks.some((t) => t.taskId === task.taskId);
+          const nextTasks = exists
+            ? prev.activeTasks.map((t) => (t.taskId === task.taskId ? task : t))
+            : [task, ...prev.activeTasks].slice(0, 25);
+          const nextApps = prev.apps.map((a) =>
+            task.appId && a.app.id === task.appId
+              ? { ...a, activeTask: isOssTaskActive(task.stage) ? task : null }
+              : a,
+          );
+          return { ...prev, activeTasks: nextTasks, apps: nextApps };
+        });
+      })
+      .then((fn) => {
+        unlistenOssTask = fn;
+      });
+
     return () => {
       unlistenDash?.();
       unlistenAndroid?.();
       unlistenBuild?.();
       unlistenUpdate?.();
+      unlistenOssDash?.();
+      unlistenOssTask?.();
     };
   }, [applySnapshot, loadDashboard, notify]);
 
@@ -729,6 +766,8 @@ export default function App() {
           onNavigate={setNav}
           apps={apps}
           androidAppCount={androidSnapshot ? androidSnapshot.apps.length : (snapshot?.androidAppCount ?? 0)}
+          ossAppCount={ossSnapshot?.apps.length ?? 0}
+          ossUpdatableCount={ossSnapshot?.updatableCount ?? 0}
           groups={groups}
           hasUpdateBadge={Boolean(
             updateStatus?.latestWindows &&
@@ -761,6 +800,16 @@ export default function App() {
               onOpenPath={handleOpenPath}
               onOpenUrl={handleOpenUrl}
             />
+          ) : nav.kind === 'oss' ? (
+            <OssView
+              snapshot={ossSnapshot}
+              isDark={isDark}
+              onSnapshotChange={setOssSnapshot}
+              onNotify={notify}
+              onJumpToWindows={handleJumpToWindows}
+              onOpenPath={handleOpenPath}
+              onOpenUrl={handleOpenUrl}
+            />
           ) : nav.kind === 'backup' && snapshot ? (
             <BackupView
               hengDocRoot={snapshot.hengDocRoot}
@@ -771,14 +820,16 @@ export default function App() {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
-              appVersion={snapshot.appVersion || '1.5.2'}
+              appVersion={snapshot.appVersion || '1.6.0'}
               settings={snapshot.settings}
               androidToolchain={snapshot.androidToolchain}
+              ossSnapshot={ossSnapshot}
               hotkeyConflict={snapshot.hotkeyConflict}
               selfDataDir={snapshot.selfDataDir}
               isDark={isDark}
               updateStatus={updateStatus}
               onSaveSettings={handleSaveSettings}
+              onOssSnapshotChange={setOssSnapshot}
               onCheckUpdate={async () => {
                 try {
                   const st = await api.checkAppUpdate();

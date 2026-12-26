@@ -142,6 +142,7 @@ mod tests {
                 port: Some(port),
                 label: Some("测试端口".into()),
             },
+            oss_app_id: None,
             hidden: false,
             order: 0,
         };

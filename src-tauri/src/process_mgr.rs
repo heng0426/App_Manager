@@ -594,6 +594,7 @@ mod tests {
             heng_doc_dir_name: Some("GlaRelay".into()),
             source_icon_path: None,
             probe: ServiceProbeConfig::default(),
+            oss_app_id: None,
             hidden: false,
             order: 0,
         };

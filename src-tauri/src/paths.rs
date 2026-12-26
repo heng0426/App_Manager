@@ -25,6 +25,18 @@ pub fn config_file_path(data_dir: &Path) -> PathBuf {
     data_dir.join("config.json")
 }
 
+pub fn oss_apps_file_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("oss_apps.json")
+}
+
+pub fn oss_cache_file_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("oss_cache.json")
+}
+
+pub fn default_oss_tools_root() -> String {
+    r"D:\Tools".to_string()
+}
+
 pub fn icons_cache_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("icons")
 }

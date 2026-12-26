@@ -10,6 +10,12 @@ pub mod heng_backup;
 pub mod hotkey;
 pub mod icon_extractor;
 pub mod models;
+pub mod oss_commands;
+pub mod oss_github;
+pub mod oss_installer;
+pub mod oss_models;
+pub mod oss_scanner;
+pub mod oss_storage;
 pub mod paths;
 pub mod probe;
 pub mod process_mgr;
@@ -213,11 +219,12 @@ pub fn run() {
 
     let app_state = AppState::new(
         initial_config,
-        data_dir,
+        data_dir.clone(),
         heng_doc_root,
         minimize_on_close.clone(),
         post_update_notice,
     );
+    let oss_manager = oss_commands::OssManager::new(data_dir);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -231,6 +238,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(app_state)
+        .manage(oss_manager)
         .setup(move |app| {
             let handle = app.handle().clone();
             apply_window_theme(&handle, initial_theme);
@@ -249,7 +257,9 @@ pub fn run() {
             let update_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(8)).await;
-                app_update::maybe_auto_check_on_startup(update_handle).await;
+                app_update::maybe_auto_check_on_startup(update_handle.clone()).await;
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                oss_commands::maybe_auto_check_oss_updates_on_startup(update_handle).await;
             });
 
             if !start_minimized {
@@ -404,6 +414,27 @@ pub fn run() {
             export_staged_windows_update,
             save_update_settings,
             relaunch_as_admin,
+            oss_commands::get_oss_dashboard,
+            oss_commands::scan_oss_apps,
+            oss_commands::check_oss_updates,
+            oss_commands::search_oss_repo_suggestions,
+            oss_commands::claim_oss_candidate,
+            oss_commands::ignore_oss_candidate,
+            oss_commands::restore_ignored_oss,
+            oss_commands::preview_oss_install,
+            oss_commands::start_oss_install,
+            oss_commands::start_oss_update,
+            oss_commands::cancel_oss_task,
+            oss_commands::uninstall_oss_app,
+            oss_commands::remove_oss_app_record,
+            oss_commands::update_oss_app,
+            oss_commands::skip_oss_app_version,
+            oss_commands::launch_or_focus_oss_app,
+            oss_commands::link_oss_to_windows_app,
+            oss_commands::update_oss_settings,
+            oss_commands::export_oss_manifest,
+            oss_commands::inspect_oss_manifest,
+            oss_commands::start_batch_oss_import,
         ])
         .run(tauri::generate_context!())
         .expect("error while running App Manager");
