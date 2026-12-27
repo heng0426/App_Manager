@@ -8,6 +8,7 @@ import {
   Globe,
   KeyRound,
   Keyboard,
+  Layers,
   Monitor,
   Moon,
   Plus,
@@ -16,6 +17,7 @@ import {
   Save,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
   XCircle,
@@ -35,12 +37,15 @@ import type {
   CloseBehavior,
   ProxyMode,
   ThemeMode,
+  UiStyle,
 } from '@/types';
 import type { OssDashboardSnapshot } from '@/types/oss';
 
 interface SettingsViewProps {
   appVersion: string;
   settings: AppSettings;
+  uiStyle: UiStyle;
+  onChangeUiStyle: (style: UiStyle) => Promise<void>;
   androidToolchain: AndroidToolchainStatus;
   ossSnapshot: OssDashboardSnapshot | null;
   hotkeyConflict: string | null;
@@ -80,6 +85,8 @@ function formatKeyEventToShortcut(e: KeyboardEvent<HTMLButtonElement>): string |
 export function SettingsView({
   appVersion,
   settings,
+  uiStyle,
+  onChangeUiStyle,
   androidToolchain,
   ossSnapshot,
   hotkeyConflict,
@@ -264,6 +271,26 @@ export function SettingsView({
         {/* Appearance & Behavior */}
         <GlassCard className="space-y-4 rounded-2xl p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[14px] font-medium">界面风格（实时生效）</div>
+              <div className="text-[12px] text-[#7D8796]">
+                一键切换全新 HeroUI 精密控制台与经典液态玻璃主题
+              </div>
+            </div>
+            <GlassTabs<UiStyle>
+              aria-label="界面风格"
+              size="sm"
+              value={uiStyle}
+              onValueChange={(val) => void onChangeUiStyle(val)}
+              highlightClassName="bg-white dark:bg-[#232A38]"
+              options={[
+                { value: 'heroui', label: 'HeroUI 控制台', icon: <Sparkles /> },
+                { value: 'glass', label: '液态玻璃', icon: <Layers /> },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] pt-3.5 dark:border-white/[0.07]">
             <span className="text-[14px] font-medium">界面外观</span>
             <GlassTabs<ThemeMode>
               aria-label="主题模式"
@@ -297,7 +324,7 @@ export function SettingsView({
           <div className="flex items-center justify-between border-t border-black/[0.06] pt-3.5 dark:border-white/[0.07]">
             <div>
               <div className="text-[14px] font-medium">App Manager 开机静默自启</div>
-              <div className="text-[12px] text-[#7D8796]">以 `--minimized` 静默驻留托盘</div>
+              <div className="text-[12px] text-[#7D8796]">以 --minimized 静默驻留托盘</div>
             </div>
             <Switch
               size="sm"

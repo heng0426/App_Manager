@@ -1,4 +1,5 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type UiStyle = 'heroui' | 'glass';
 export type CloseBehavior = 'minimizeToTray' | 'exit';
 export type AppSourceKind = 'discoveredTauri' | 'manual';
 export type RunState = 'stopped' | 'runningForeground' | 'runningTray';
@@ -138,6 +139,7 @@ export interface AppSettings {
   workspaceRoot: string;
   deployRoot: string;
   theme: ThemeMode;
+  uiStyle?: UiStyle;
   closeBehavior: CloseBehavior;
   globalHotkey: string;
   autostartEnabled: boolean;

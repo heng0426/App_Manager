@@ -1,35 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Skull } from 'lucide-react';
-import { AndroidView } from '@/components/android/AndroidView';
-import { AppContextMenu, type ContextMenuState } from '@/components/AppContextMenu';
-import { AppDetailDrawer } from '@/components/AppDetailDrawer';
-import { AppGrid } from '@/components/AppGrid';
-import { AppTooltipHost } from '@/components/AppTooltipHost';
-import { BackupView } from '@/components/BackupView';
-import { BuildLogDrawer } from '@/components/BuildLogDrawer';
-import { OssView } from '@/components/oss/OssView';
-import { SettingsView } from '@/components/SettingsView';
-import { Sidebar } from '@/components/Sidebar';
-import { TitleBar } from '@/components/TitleBar';
-import { AddAppDialog } from '@/components/dialogs/AddAppDialog';
-import { AppUpdateDialog } from '@/components/dialogs/AppUpdateDialog';
-import { GitCommitDialog } from '@/components/dialogs/GitCommitDialog';
-import { GroupDialog } from '@/components/dialogs/GroupDialog';
-import { RestoreDialog } from '@/components/dialogs/RestoreDialog';
-import { GlassButton } from '@/components/liquid-glass/glass-button';
-import {
-  GlassDialog,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '@/components/liquid-glass/glass-dialog';
-import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GlassShell } from '@/glass/GlassShell';
+import { HeroShell } from '@/hero/HeroShell';
 import { api } from '@/lib/api';
 import { isBuildActive } from '@/lib/format';
+import { dispatchNotify, setDocumentUiStyle } from '@/lib/notify';
 import { isOssTaskActive, ossApi } from '@/lib/ossApi';
 import { buildPairedMaps } from '@/lib/pairing';
-import { applyThemeDom, getCachedTheme, type ThemeMode } from '@/lib/theme';
+import { applyThemeDom, getCachedTheme, getCachedUiStyle, type ThemeMode } from '@/lib/theme';
+import type { AppShellProps } from '@/shell-types';
 import type {
   AndroidDashboardSnapshot,
   AppGroup,
@@ -42,6 +20,7 @@ import type {
   ManagedAppView,
   ManualAppInput,
   NavSection,
+  UiStyle,
   UpdateAppInput,
 } from '@/types';
 import type { OssDashboardSnapshot } from '@/types/oss';
@@ -52,15 +31,15 @@ export default function App() {
   const [ossSnapshot, setOssSnapshot] = useState<OssDashboardSnapshot | null>(null);
   const [nav, setNav] = useState<NavSection>({ kind: 'all' });
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getCachedTheme());
+  const [uiStyle, setUiStyle] = useState<UiStyle>(() => getCachedUiStyle());
   const [isDark, setIsDark] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [androidFocusAppId, setAndroidFocusAppId] = useState<string | null>(null);
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
   const [selectedBuildTaskId, setSelectedBuildTaskId] = useState<string | null>(null);
@@ -76,16 +55,16 @@ export default function App() {
   const [removePrompt, setRemovePrompt] = useState<ManagedAppView | null>(null);
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
-  const lastForceKillRef = useRef<ManagedAppView | null>(null);
-  const lastRemoveRef = useRef<ManagedAppView | null>(null);
-  if (forceKillPrompt) lastForceKillRef.current = forceKillPrompt;
-  if (removePrompt) lastRemoveRef.current = removePrompt;
+
+  const lastUiStyleRef = useRef<UiStyle | null>(null);
 
   const notify = useCallback((kind: 'success' | 'error' | 'info', msg: string) => {
-    if (kind === 'success') toast.success(msg);
-    else if (kind === 'error') toast.error(msg);
-    else toast.info(msg);
+    dispatchNotify(kind, msg);
   }, []);
+
+  useLayoutEffect(() => {
+    setDocumentUiStyle(uiStyle);
+  }, [uiStyle]);
 
   useLayoutEffect(() => {
     setIsDark(applyThemeDom(themeMode));
@@ -104,6 +83,11 @@ export default function App() {
       return next;
     });
     setThemeMode(next.settings.theme);
+    const nextStyle: UiStyle = next.settings.uiStyle === 'glass' ? 'glass' : 'heroui';
+    if (lastUiStyleRef.current !== nextStyle) {
+      lastUiStyleRef.current = nextStyle;
+      setUiStyle(nextStyle);
+    }
     setViewMode(next.settings.viewMode === 'list' ? 'list' : 'grid');
   }, []);
 
@@ -125,15 +109,11 @@ export default function App() {
   useEffect(() => {
     const onGlobalContextMenu = (e: globalThis.MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, [contenteditable="true"]')) {
-        return;
-      }
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
       e.preventDefault();
     };
     document.addEventListener('contextmenu', onGlobalContextMenu);
-    return () => {
-      document.removeEventListener('contextmenu', onGlobalContextMenu);
-    };
+    return () => document.removeEventListener('contextmenu', onGlobalContextMenu);
   }, []);
 
   useEffect(() => {
@@ -146,6 +126,7 @@ export default function App() {
       .getDashboard(false)
       .then((next) => setOssSnapshot(next))
       .catch(() => {});
+
     let unlistenDash: (() => void) | undefined;
     let unlistenAndroid: (() => void) | undefined;
     let unlistenBuild: (() => void) | undefined;
@@ -166,15 +147,12 @@ export default function App() {
     void api.onAppUpdateState((st) => setUpdateStatus(st)).then((fn) => {
       unlistenUpdate = fn;
     });
-
     void api.onDashboardUpdated((next) => applySnapshot(next)).then((fn) => {
       unlistenDash = fn;
     });
-
     void api.onAndroidUpdated((next) => setAndroidSnapshot(next)).then((fn) => {
       unlistenAndroid = fn;
     });
-
     void api
       .onBuildLog((ev) => {
         setSnapshot((prev) => {
@@ -195,11 +173,9 @@ export default function App() {
       .then((fn) => {
         unlistenBuild = fn;
       });
-
     void ossApi.onDashboardUpdated((next) => setOssSnapshot(next)).then((fn) => {
       unlistenOssDash = fn;
     });
-
     void ossApi
       .onTaskEvent((ev) => {
         const task = ev.task;
@@ -247,9 +223,7 @@ export default function App() {
         .catch(() => {});
     };
     window.addEventListener('focus', onFocus);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-    };
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   const apps = snapshot?.apps ?? [];
@@ -262,6 +236,7 @@ export default function App() {
     () => buildPairedMaps(apps, androidApps),
     [apps, androidApps],
   );
+
   const selectedAndroidSerial = androidSnapshot?.selectedSerial ?? null;
   const hasOnlineAndroidDevice = useMemo(() => {
     if (!androidSnapshot || !selectedAndroidSerial) return false;
@@ -312,6 +287,31 @@ export default function App() {
       : nav.kind === 'group' && activeGroup
         ? activeGroup.name
         : 'Windows 应用';
+
+  const hasUpdateBadge = Boolean(
+    updateStatus?.latestWindows &&
+      (!updateStatus.skipped || updateStatus.phase === 'ready_to_install'),
+  );
+
+  const handleChangeUiStyle = useCallback(
+    async (nextStyle: UiStyle) => {
+      lastUiStyleRef.current = nextStyle;
+      setDocumentUiStyle(nextStyle);
+      setUiStyle(nextStyle);
+      if (!snapshot) return;
+      try {
+        const snap = await api.updateSettings({ ...snapshot.settings, uiStyle: nextStyle });
+        applySnapshot(snap);
+        notify(
+          'success',
+          nextStyle === 'heroui' ? '已切换至 HeroUI 现代控制台' : '已切换至液态玻璃（经典版）',
+        );
+      } catch (e) {
+        notify('error', `切换界面风格失败: ${String(e)}`);
+      }
+    },
+    [snapshot, applySnapshot, notify],
+  );
 
   const handleLaunchOrFocus = useCallback(
     async (appId: string, silent = false) => {
@@ -455,13 +455,11 @@ export default function App() {
 
   const handleJumpToAndroid = useCallback((androidAppId: string) => {
     setSelectedAppId(null);
-    setContextMenu(null);
     setNav({ kind: 'android' });
     setAndroidFocusAppId(androidAppId);
   }, []);
 
   const handleJumpToWindows = useCallback((winAppId: string) => {
-    setContextMenu(null);
     setNav({ kind: 'all' });
     setSelectedAppId(winAppId);
   }, []);
@@ -605,9 +603,7 @@ export default function App() {
       try {
         const snap = await api.deleteGroup(groupId);
         applySnapshot(snap);
-        if (nav.kind === 'group' && nav.groupId === groupId) {
-          setNav({ kind: 'all' });
-        }
+        if (nav.kind === 'group' && nav.groupId === groupId) setNav({ kind: 'all' });
         notify('success', '已删除分组');
       } catch (e) {
         notify('error', String(e));
@@ -660,7 +656,7 @@ export default function App() {
   const handleSaveSettings = useCallback(
     async (next: AppSettings) => {
       try {
-        const snap = await api.updateSettings(next);
+        const snap = await api.updateSettings({ ...next, uiStyle: next.uiStyle ?? uiStyle });
         applySnapshot(snap);
         void api
           .getAndroidDashboard(null, false)
@@ -671,7 +667,7 @@ export default function App() {
         notify('error', String(e));
       }
     },
-    [androidSnapshot?.selectedSerial, applySnapshot, notify],
+    [applySnapshot, notify, uiStyle],
   );
 
   const handleViewModeChange = useCallback(
@@ -697,10 +693,6 @@ export default function App() {
     },
     [notify],
   );
-
-  const handleOpenContextMenu = useCallback((e: MouseEvent, item: ManagedAppView) => {
-    setContextMenu({ x: e.clientX, y: e.clientY, item });
-  }, []);
 
   const handleReorderVisible = useCallback(
     async (nextIds: string[]) => {
@@ -743,416 +735,212 @@ export default function App() {
     [nav, activeGroup, applySnapshot, notify],
   );
 
-  return (
-    <div className="app-ambient-bg flex h-screen w-screen flex-col overflow-hidden">
-      <TitleBar
-        hotkeyLabel={snapshot?.settings.globalHotkey || undefined}
-        hotkeyConflict={snapshot?.hotkeyConflict}
-        activeBuildCount={activeBuildCount}
-        refreshing={refreshing}
-        onRefresh={() => {
-          void loadDashboard(true);
-          void api
-            .getAndroidDashboard(null, false)
-            .then(setAndroidSnapshot)
-            .catch(() => {});
-        }}
-        onToggleBuildLogs={() => setBuildDrawerOpen((v) => !v)}
-      />
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar
-          nav={nav}
-          onNavigate={setNav}
-          apps={apps}
-          androidAppCount={androidSnapshot ? androidSnapshot.apps.length : (snapshot?.androidAppCount ?? 0)}
-          ossAppCount={ossSnapshot?.apps.length ?? 0}
-          ossUpdatableCount={ossSnapshot?.updatableCount ?? 0}
-          groups={groups}
-          hasUpdateBadge={Boolean(
-            updateStatus?.latestWindows &&
-              (!updateStatus.skipped || updateStatus.phase === 'ready_to_install'),
-          )}
-          onCreateGroup={() => setGroupDialog({ open: true, editing: null })}
-          onLaunchGroup={(id) => void handleLaunchGroup(id)}
-          onCloseGroup={(id) => void handleCloseGroup(id)}
-        />
-
-        <main className="relative min-w-0 flex-1 overflow-hidden">
-          {nav.kind === 'android' ? (
-            <AndroidView
-              snapshot={androidSnapshot}
-              winByAndroidId={winByAndroidId}
-              initialSelectedAppId={androidFocusAppId}
-              onInitialSelectedConsumed={() => setAndroidFocusAppId(null)}
-              onSnapshotChange={setAndroidSnapshot}
-              onNotify={notify}
-              onBuildStarted={(taskId) => {
-                setSelectedBuildTaskId(taskId);
-                setBuildDrawerOpen(true);
-              }}
-              onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
-              onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
-              onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
-              onJumpToWindows={handleJumpToWindows}
-              onOpenBuildLog={() => setBuildDrawerOpen(true)}
-              onOpenGitCommit={setGitCommitTarget}
-              onOpenPath={handleOpenPath}
-              onOpenUrl={handleOpenUrl}
-            />
-          ) : nav.kind === 'oss' ? (
-            <OssView
-              snapshot={ossSnapshot}
-              isDark={isDark}
-              onSnapshotChange={setOssSnapshot}
-              onNotify={notify}
-              onJumpToWindows={handleJumpToWindows}
-              onOpenPath={handleOpenPath}
-              onOpenUrl={handleOpenUrl}
-            />
-          ) : nav.kind === 'backup' && snapshot ? (
-            <BackupView
-              hengDocRoot={snapshot.hengDocRoot}
-              isDark={isDark}
-              onNotify={notify}
-              onOpenPath={handleOpenPath}
-              onOpenRestoreDialog={setRestoreInspect}
-            />
-          ) : nav.kind === 'settings' && snapshot ? (
-            <SettingsView
-              appVersion={snapshot.appVersion || '1.6.1'}
-              settings={snapshot.settings}
-              androidToolchain={snapshot.androidToolchain}
-              ossSnapshot={ossSnapshot}
-              hotkeyConflict={snapshot.hotkeyConflict}
-              selfDataDir={snapshot.selfDataDir}
-              isDark={isDark}
-              updateStatus={updateStatus}
-              onSaveSettings={handleSaveSettings}
-              onOssSnapshotChange={setOssSnapshot}
-              onCheckUpdate={async () => {
-                try {
-                  const st = await api.checkAppUpdate();
-                  setUpdateStatus(st);
-                  if (st.phase === 'available' || st.phase === 'ready_to_install') {
-                    setUpdateDialogOpen(true);
-                  } else if (st.phase === 'up_to_date') {
-                    notify('info', `当前已是最新版本 V${st.currentVersion}`);
-                  } else if (st.phase === 'error') {
-                    notify('error', st.error ?? '检查更新失败');
-                  }
-                } catch (e) {
-                  notify('error', String(e));
-                }
-              }}
-              onOpenUpdateDialog={() => setUpdateDialogOpen(true)}
-              onSaveUpdateSettings={async (autoCheck) => {
-                try {
-                  await api.saveUpdateSettings(autoCheck);
-                  setSnapshot((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          settings: {
-                            ...prev.settings,
-                            update: {
-                              autoCheck,
-                              skippedVersion: prev.settings.update?.skippedVersion ?? '',
-                              lastCheckedAt: prev.settings.update?.lastCheckedAt ?? 0,
-                            },
-                          },
-                        }
-                      : prev,
-                  );
-                } catch (e) {
-                  notify('error', String(e));
-                }
-              }}
-              onNotify={notify}
-              onRescan={async () => {
-                const snap = await api.rescanWorkspace();
-                applySnapshot(snap);
-                void api
-                  .getAndroidDashboard(null, false)
-                  .then(setAndroidSnapshot)
-                  .catch(() => {});
-                notify(
-                  'success',
-                  `扫描完成：桌面 ${snap.apps.length} 项 · Android ${snap.androidAppCount} 项`,
-                );
-              }}
-              onRestoreHidden={async () => {
-                const snap = await api.restoreHiddenApps();
-                applySnapshot(snap);
-                void api
-                  .getAndroidDashboard(null, false)
-                  .then(setAndroidSnapshot)
-                  .catch(() => {});
-                notify('success', '已恢复所有隐藏的自动发现项目');
-              }}
-              onOpenPath={handleOpenPath}
-            />
-          ) : (
-            <AppGrid
-              allApps={apps}
-              filteredApps={filteredApps}
-              androidByWinId={androidByWinId}
-              hasOnlineAndroidDevice={hasOnlineAndroidDevice}
-              activeGroup={activeGroup}
-              sectionTitle={sectionTitle}
-              canReorder={canReorder}
-              search={search}
-              onSearchChange={setSearch}
-              viewMode={viewMode}
-              onViewModeChange={handleViewModeChange}
-              busyAppId={busyAppId}
-              onAddApp={() => setAddOpen(true)}
-              onSelectApp={setSelectedAppId}
-              onReorder={(ids) => void handleReorderVisible(ids)}
-              onOpenContextMenu={handleOpenContextMenu}
-              onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
-              onCloseApp={(id) => void handleCloseApp(id)}
-              onDeployNow={(id) => void handleDeployNow(id)}
-              onDeployAllBuilt={() => void handleDeployAllBuilt()}
-              onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-              onOpenGitCommit={(item) =>
-                setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
+  const shellProps: AppShellProps = {
+    snapshot,
+    androidSnapshot,
+    ossSnapshot,
+    nav,
+    onNavigate: setNav,
+    search,
+    onSearchChange: setSearch,
+    viewMode,
+    onViewModeChange: handleViewModeChange,
+    uiStyle,
+    onChangeUiStyle: handleChangeUiStyle,
+    isDark,
+    refreshing,
+    busyAppId,
+    selectedAppId,
+    onSelectApp: setSelectedAppId,
+    androidFocusAppId,
+    onAndroidFocusConsumed: () => setAndroidFocusAppId(null),
+    buildDrawerOpen,
+    onBuildDrawerOpenChange: setBuildDrawerOpen,
+    selectedBuildTaskId,
+    onSelectBuildTask: setSelectedBuildTaskId,
+    addOpen,
+    onAddOpenChange: setAddOpen,
+    groupDialog,
+    onGroupDialogChange: setGroupDialog,
+    restoreInspect,
+    onRestoreInspectChange: setRestoreInspect,
+    gitCommitTarget,
+    onGitCommitTargetChange: setGitCommitTarget,
+    forceKillPrompt,
+    onForceKillPromptChange: setForceKillPrompt,
+    removePrompt,
+    onRemovePromptChange: setRemovePrompt,
+    updateStatus,
+    updateDialogOpen,
+    onUpdateDialogOpenChange: setUpdateDialogOpen,
+    apps,
+    groups,
+    builds,
+    activeBuildCount,
+    androidByWinId,
+    winByAndroidId,
+    hasOnlineAndroidDevice,
+    activeGroup,
+    filteredApps,
+    canReorder,
+    selectedApp,
+    sectionTitle,
+    hasUpdateBadge,
+    onRefreshAll: () => {
+      void loadDashboard(true);
+      void api
+        .getAndroidDashboard(null, false)
+        .then(setAndroidSnapshot)
+        .catch(() => {});
+    },
+    onNotify: notify,
+    onAndroidSnapshotChange: setAndroidSnapshot,
+    onOssSnapshotChange: setOssSnapshot,
+    onLaunchOrFocus: (id, silent) => void handleLaunchOrFocus(id, silent),
+    onHideWindow: (id) => void handleHideWindow(id),
+    onCloseApp: (id) => void handleCloseApp(id),
+    onForceKill: (id) => void handleForceKill(id),
+    onDeployNow: (id) => void handleDeployNow(id),
+    onMarkUpToDate: (id) => void handleMarkUpToDate(id),
+    onDeployAllBuilt: () => void handleDeployAllBuilt(),
+    onBuildAndDeploy: (id) => void handleBuildAndDeploy(id),
+    onCancelBuild: (id) => void handleCancelBuild(id),
+    onJumpToAndroid: handleJumpToAndroid,
+    onJumpToWindows: handleJumpToWindows,
+    onPairedLaunch: (w, a) => void handlePairedLaunch(w, a),
+    onPairedClose: (w, a) => void handlePairedClose(w, a),
+    onPairedBuild: (w, a) => void handlePairedBuild(w, a),
+    onGitCommitted: handleGitCommitted,
+    onAddManualApp: handleAddManualApp,
+    onSaveApp: handleSaveApp,
+    onConfirmRemove: handleConfirmRemove,
+    onSaveGroup: handleSaveGroup,
+    onDeleteGroup: handleDeleteGroup,
+    onLaunchGroup: (id) => void handleLaunchGroup(id),
+    onCloseGroup: (id) => void handleCloseGroup(id),
+    onToggleAutostart: (id, enabled) => void handleToggleAutostart(id, enabled),
+    onSaveSettings: handleSaveSettings,
+    onOpenPath: handleOpenPath,
+    onOpenUrl: handleOpenUrl,
+    onReorderVisible: (ids) => void handleReorderVisible(ids),
+    onRescanWorkspace: async () => {
+      const snap = await api.rescanWorkspace();
+      applySnapshot(snap);
+      void api
+        .getAndroidDashboard(null, false)
+        .then(setAndroidSnapshot)
+        .catch(() => {});
+      notify('success', `扫描完成：桌面 ${snap.apps.length} 项 · Android ${snap.androidAppCount} 项`);
+    },
+    onRestoreHiddenApps: async () => {
+      const snap = await api.restoreHiddenApps();
+      applySnapshot(snap);
+      void api
+        .getAndroidDashboard(null, false)
+        .then(setAndroidSnapshot)
+        .catch(() => {});
+      notify('success', '已恢复所有隐藏的自动发现项目');
+    },
+    onCheckUpdate: async () => {
+      try {
+        const st = await api.checkAppUpdate();
+        setUpdateStatus(st);
+        if (st.phase === 'available' || st.phase === 'ready_to_install') {
+          setUpdateDialogOpen(true);
+        } else if (st.phase === 'up_to_date') {
+          notify('info', `当前已是最新版本 V${st.currentVersion}`);
+        } else if (st.phase === 'error') {
+          notify('error', st.error ?? '检查更新失败');
+        }
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onSaveUpdateSettings: async (autoCheck) => {
+      try {
+        await api.saveUpdateSettings(autoCheck);
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  update: {
+                    autoCheck,
+                    skippedVersion: prev.settings.update?.skippedVersion ?? '',
+                    lastCheckedAt: prev.settings.update?.lastCheckedAt ?? 0,
+                  },
+                },
               }
-              onOpenBuildLog={() => setBuildDrawerOpen(true)}
-              onJumpToAndroid={handleJumpToAndroid}
-              onEditGroup={(g) => setGroupDialog({ open: true, editing: g })}
-              onLaunchGroup={(id) => void handleLaunchGroup(id)}
-              onCloseGroup={(id) => void handleCloseGroup(id)}
-            />
-          )}
-        </main>
-      </div>
-
-      {/* Right-click context menu */}
-      <AppContextMenu
-        menu={contextMenu}
-        pairedAndroid={contextMenu ? (androidByWinId.get(contextMenu.item.app.id) ?? null) : null}
-        hasOnlineAndroidDevice={hasOnlineAndroidDevice}
-        onClose={() => setContextMenu(null)}
-        onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
-        onHideWindow={(id) => void handleHideWindow(id)}
-        onCloseApp={(id) => void handleCloseApp(id)}
-        onForceKill={(id) => void handleForceKill(id)}
-        onDeployNow={(id) => void handleDeployNow(id)}
-        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
-        onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-        onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
-        onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
-        onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
-        onJumpToAndroid={handleJumpToAndroid}
-        onOpenGitCommit={(item) =>
-          setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
+            : prev,
+        );
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onStartUpdateDownload: async () => {
+      try {
+        await api.startAppUpdateDownload();
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onCancelUpdateDownload: async () => {
+      try {
+        const st = await api.cancelAppUpdate();
+        setUpdateStatus(st);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onApplyUpdate: async () => {
+      try {
+        await api.applyAppUpdate();
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onSkipUpdateVersion: async (version) => {
+      try {
+        const st = await api.skipAppUpdateVersion(version);
+        setUpdateStatus(st);
+        notify('info', `已跳过 V${version}`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onExportManualUpdate: async () => {
+      try {
+        const dest = await api.exportStagedWindowsUpdate();
+        notify('success', `已导出至 ${dest}`);
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onRelaunchAdmin: async () => {
+      try {
+        await api.relaunchAsAdmin();
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onRetryUpdateCheck: async () => {
+      try {
+        const st = await api.checkAppUpdate();
+        setUpdateStatus(st);
+        if (st.phase === 'up_to_date') {
+          notify('info', `当前已是最新版本 V${st.currentVersion}`);
+          setUpdateDialogOpen(false);
         }
-        onOpenPath={handleOpenPath}
-        onOpenUrl={handleOpenUrl}
-        onInspect={setSelectedAppId}
-        onRemove={setRemovePrompt}
-      />
+      } catch (e) {
+        notify('error', String(e));
+      }
+    },
+    onBuildStarted: (taskId) => {
+      setSelectedBuildTaskId(taskId);
+      setBuildDrawerOpen(true);
+    },
+  };
 
-      {/* Drawers */}
-      <AppDetailDrawer
-        item={selectedApp}
-        pairedAndroid={selectedApp ? (androidByWinId.get(selectedApp.app.id) ?? null) : null}
-        hasOnlineAndroidDevice={hasOnlineAndroidDevice}
-        isDark={isDark}
-        onClose={() => setSelectedAppId(null)}
-        onLaunchOrFocus={(id, silent) => void handleLaunchOrFocus(id, silent)}
-        onCloseApp={(id) => void handleCloseApp(id)}
-        onForceKill={(id) => void handleForceKill(id)}
-        onDeployNow={(id) => void handleDeployNow(id)}
-        onMarkUpToDate={(id) => void handleMarkUpToDate(id)}
-        onBuildAndDeploy={(id) => void handleBuildAndDeploy(id)}
-        onPairedLaunch={(winId, androidId) => void handlePairedLaunch(winId, androidId)}
-        onPairedClose={(winId, androidId) => void handlePairedClose(winId, androidId)}
-        onPairedBuild={(winId, androidId) => void handlePairedBuild(winId, androidId)}
-        onJumpToAndroid={handleJumpToAndroid}
-        onOpenGitCommit={(item) =>
-          setGitCommitTarget({ id: item.app.id, name: item.app.name, repoDir: item.app.repoDir })
-        }
-        onToggleAutostart={(id, enabled) => void handleToggleAutostart(id, enabled)}
-        onSaveApp={handleSaveApp}
-        onRemoveApp={setRemovePrompt}
-        onOpenPath={handleOpenPath}
-        onOpenUrl={handleOpenUrl}
-      />
-
-      <BuildLogDrawer
-        open={buildDrawerOpen}
-        tasks={builds}
-        selectedTaskId={selectedBuildTaskId}
-        onSelectTask={setSelectedBuildTaskId}
-        onCancelBuild={(id) => void handleCancelBuild(id)}
-        onClose={() => setBuildDrawerOpen(false)}
-      />
-
-      {/* Dialogs */}
-      <AddAppDialog
-        open={addOpen}
-        isDark={isDark}
-        onOpenChange={setAddOpen}
-        onSubmit={handleAddManualApp}
-      />
-
-      <GroupDialog
-        open={groupDialog.open}
-        editing={groupDialog.editing}
-        apps={apps}
-        isDark={isDark}
-        onOpenChange={(o) => setGroupDialog((prev) => ({ ...prev, open: o }))}
-        onSave={handleSaveGroup}
-        onDelete={handleDeleteGroup}
-      />
-
-      <RestoreDialog
-        inspect={restoreInspect}
-        isDark={isDark}
-        onClose={() => setRestoreInspect(null)}
-        onRefreshInspect={setRestoreInspect}
-        onRestored={(msg) => notify('success', msg)}
-        onError={(msg) => notify('error', msg)}
-      />
-
-      <GitCommitDialog
-        item={gitCommitTarget}
-        isDark={isDark}
-        onClose={() => setGitCommitTarget(null)}
-        onOpenPath={handleOpenPath}
-        onCommitted={handleGitCommitted}
-      />
-
-      {/* Force kill fallback dialog for non-tray apps that didn't exit on WM_CLOSE */}
-      <GlassDialog
-        alert
-        open={Boolean(forceKillPrompt)}
-        onOpenChange={(o) => !o && setForceKillPrompt(null)}
-      >
-        <GlassDialogContent className="w-[400px] max-w-[90vw]">
-          <GlassDialogTitle>应用尚未退出</GlassDialogTitle>
-          <GlassDialogDescription>
-            {lastForceKillRef.current?.app.name} 收到关闭信号后仍未退出（可能有未保存弹窗）。是否强制终止进程？
-          </GlassDialogDescription>
-          <GlassDialogFooter className="mt-4">
-            <GlassButton size="sm" onClick={() => setForceKillPrompt(null)}>
-              取消
-            </GlassButton>
-            <GlassButton
-              size="sm"
-              material="tinted"
-              icon={<Skull />}
-              iconPosition="start"
-              className="bg-rose-600 px-4! text-white"
-              onClick={() => {
-                const target = forceKillPrompt;
-                setForceKillPrompt(null);
-                if (target) void handleForceKill(target.app.id);
-              }}
-            >
-              强制终止
-            </GlassButton>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
-
-      {/* Remove confirmation dialog */}
-      <GlassDialog
-        alert
-        open={Boolean(removePrompt)}
-        onOpenChange={(o) => !o && setRemovePrompt(null)}
-      >
-        <GlassDialogContent className="w-[400px] max-w-[90vw]">
-          <GlassDialogTitle>移除应用</GlassDialogTitle>
-          <GlassDialogDescription>
-            确定从列表移除「{lastRemoveRef.current?.app.name}」？此操作不会删除硬盘上的程序文件或源码。
-          </GlassDialogDescription>
-          <GlassDialogFooter className="mt-4">
-            <GlassButton size="sm" onClick={() => setRemovePrompt(null)}>
-              取消
-            </GlassButton>
-            <GlassButton
-              size="sm"
-              material="tinted"
-              className="bg-rose-600 px-4! text-white"
-              onClick={() => {
-                if (removePrompt) void handleConfirmRemove(removePrompt);
-              }}
-            >
-              确认移除
-            </GlassButton>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
-
-      <AppUpdateDialog
-        open={updateDialogOpen}
-        status={updateStatus}
-        onOpenChange={setUpdateDialogOpen}
-        onStartDownload={async () => {
-          try {
-            await api.startAppUpdateDownload();
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onCancelDownload={async () => {
-          try {
-            const st = await api.cancelAppUpdate();
-            setUpdateStatus(st);
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onApplyUpdate={async () => {
-          try {
-            await api.applyAppUpdate();
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onSkipVersion={async (version) => {
-          try {
-            const st = await api.skipAppUpdateVersion(version);
-            setUpdateStatus(st);
-            notify('info', `已跳过 V${version}`);
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onExportManual={async () => {
-          try {
-            const dest = await api.exportStagedWindowsUpdate();
-            notify('success', `已导出至 ${dest}`);
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onRelaunchAdmin={async () => {
-          try {
-            await api.relaunchAsAdmin();
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-        onRetryCheck={async () => {
-          try {
-            const st = await api.checkAppUpdate();
-            setUpdateStatus(st);
-            if (st.phase === 'up_to_date') {
-              notify('info', `当前已是最新版本 V${st.currentVersion}`);
-              setUpdateDialogOpen(false);
-            }
-          } catch (e) {
-            notify('error', String(e));
-          }
-        }}
-      />
-
-      <AppTooltipHost />
-      <GlassToaster side="bottom" align="end" title="通知" />
-    </div>
-  );
+  return uiStyle === 'glass' ? <GlassShell {...shellProps} /> : <HeroShell {...shellProps} />;
 }

@@ -13,6 +13,14 @@ pub enum ThemeMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub enum UiStyle {
+    #[default]
+    Heroui,
+    Glass,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub enum CloseBehavior {
     #[default]
     MinimizeToTray,
@@ -196,6 +204,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub theme: ThemeMode,
     #[serde(default)]
+    pub ui_style: UiStyle,
+    #[serde(default)]
     pub close_behavior: CloseBehavior,
     #[serde(default = "default_hotkey")]
     pub global_hotkey: String,
@@ -225,6 +235,7 @@ impl Default for AppSettings {
             workspace_root: crate::paths::default_workspace_root(),
             deploy_root: crate::paths::DEFAULT_DEPLOY_ROOT.to_string(),
             theme: ThemeMode::System,
+            ui_style: UiStyle::Heroui,
             close_behavior: CloseBehavior::MinimizeToTray,
             global_hotkey: default_hotkey(),
             autostart_enabled: false,

@@ -1,8 +1,10 @@
 # App Manager
 
-面向 Windows 11 的个人自研桌面软件聚合控制中心，基于 **Tauri v2 + Rust + React 19 + Tailwind CSS v4 + Liquid Glass** 构建，编译产物为独立单文件 `AppManager.exe`。
+面向 Windows 11 的个人自研桌面软件聚合控制中心，基于 **Tauri v2 + Rust + React 19 + Tailwind CSS v4 + HeroUI v3** 构建（完整保留经典 Liquid Glass 液态玻璃主题并支持设置页一键实时切换），编译产物为独立单文件 `AppManager.exe`。
 
 ## 核心特性
+
+- **双界面主题实时切换（HeroUI Precision Console / 经典 Liquid Glass）**：遵循根目录 `DESIGN.md` 规范打造全新 HeroUI v3 现代精密控制台——`216px` 原生感左侧栏 + 实时舰队遥测 Dock、`48px` 顶栏上下文子页签、Windows / Android / 开源软件主从双栏实时检视工作台与 `7:5` 备份控制台，并在设置页支持一键无缝切换回经典液态玻璃主题。
 
 - **同级自研软件自动发现 + 任意本机 `.exe` 纳管**：自动扫描同级开发工作区中的标准 Tauri 桌面项目（如 `Agent_Rules`、`GlaRelay`、`GameSave_Manager`、`Package_Manager`），解析 `tauri.conf.json`、`Cargo.toml`、`.cargo/config.toml`、`package.json` 与 `HengSwDoc` 数据目录；支持手动添加任意本机 `.exe`，并在添加弹窗中快捷探测 `BrimDeck`、`Daozai` 一键导入。
 - **零侵入三态监控与窗口唤醒/智能关闭**：实时区分「运行中（前台）/ 后台托盘 / 未运行」，显示 PID、内存占用与运行时长；点击已运行应用直接 Win32 置顶恢复窗口防多开；支持按应用配置静默启动参数（预置 `GlaRelay` `--minimized`、`GameSave_Manager` `--silent`）；关闭时先发 `WM_CLOSE`，托盘常驻软件 2 秒未退自动温和结束进程，右键另提供「仅隐藏窗口」与「强制终止」。

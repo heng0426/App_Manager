@@ -48,10 +48,12 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut cfg = AppConfig::default();
         cfg.settings.global_hotkey = "Ctrl+Alt+M".to_string();
+        cfg.settings.ui_style = crate::models::UiStyle::Glass;
         save_config(dir.path(), &cfg).unwrap();
 
         let loaded = load_config(dir.path()).unwrap();
         assert_eq!(loaded.settings.global_hotkey, "Ctrl+Alt+M");
+        assert_eq!(loaded.settings.ui_style, crate::models::UiStyle::Glass);
         assert!(!dir.path().join("config.json.tmp").exists());
     }
 
@@ -74,6 +76,7 @@ mod tests {
         fs::write(config_file_path(dir.path()), legacy).unwrap();
 
         let loaded = load_config(dir.path()).unwrap();
+        assert_eq!(loaded.settings.ui_style, crate::models::UiStyle::Heroui);
         assert!(!loaded.settings.android.auto_launch_after_install);
         assert_eq!(
             loaded.settings.android.selected_device_serial.as_deref(),
