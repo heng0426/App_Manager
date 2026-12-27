@@ -1,40 +1,138 @@
-@import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@layer ui-sdk;
+@import "@heroui/styles";
+@import "./components/liquid-glass/liquid-glass.css";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
-@layer base {
-  :root {
-    font-family: "Segoe UI Variable", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Microsoft YaHei UI", sans-serif;
-    color-scheme: light;
-    scrollbar-gutter: stable;
-    background-color: #eef2f7;
-  }
+/* ============================================================================
+   HeroUI v3 Precision Console Tokens (default)
+   ============================================================================ */
+[data-ui-style="heroui"] {
+  --background: oklch(0.958 0.004 265);
+  --surface: oklch(1 0 0);
+  --surface-secondary: oklch(0.952 0.005 265);
+  --surface-tertiary: oklch(0.928 0.006 265);
+  --default: oklch(0.925 0.005 265);
+  --default-hover: oklch(0.89 0.007 265);
+  --fill: oklch(0.956 0.005 265);
+  --fill-hover: oklch(0.932 0.006 265);
+  --accent: oklch(0.575 0.205 256);
+  --border: oklch(0.885 0.006 265);
+  --separator: oklch(0.905 0.006 265);
+  --field-border-width: 1px;
+  --field-border: oklch(0.875 0.007 265);
+  --field-border-hover: oklch(0.78 0.012 265);
+  --field-border-focus: var(--accent);
+  --surface-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06), 0 1px 3px 0 rgba(15, 23, 42, 0.05);
+  --tooltip-delay: 350ms;
+  --tooltip-close-delay: 140ms;
+}
 
-  .dark {
-    color-scheme: dark;
-    background-color: #0b0e14;
-  }
+.dark[data-ui-style="heroui"],
+[data-ui-style="heroui"].dark {
+  --background: oklch(0.135 0.007 265);
+  --surface: oklch(0.188 0.009 265);
+  --surface-secondary: oklch(0.232 0.01 265);
+  --surface-tertiary: oklch(0.272 0.011 265);
+  --overlay: oklch(0.21 0.01 265);
+  --default: oklch(0.268 0.011 265);
+  --default-hover: oklch(0.312 0.012 265);
+  --fill: oklch(0.238 0.01 265);
+  --fill-hover: oklch(0.272 0.011 265);
+  --accent: oklch(0.675 0.182 256);
+  --border: oklch(0.285 0.011 265);
+  --separator: oklch(0.255 0.01 265);
+  --field-border-width: 1px;
+  --field-border: oklch(0.315 0.012 265);
+  --field-border-hover: oklch(0.41 0.014 265);
+  --field-border-focus: var(--accent);
+  --surface-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 2px 6px 0 rgba(0, 0, 0, 0.35);
+}
 
-  html,
-  body,
-  #root {
-    height: 100%;
-    width: 100%;
-    margin: 0;
-    overflow: clip;
-    overscroll-behavior: none;
-  }
+/* ============================================================================
+   Base Document Layout
+   ============================================================================ */
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+}
 
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
+[data-ui-style="heroui"] body,
+[data-ui-style="heroui"] #root {
+  background-color: var(--background);
+  color: var(--foreground);
+}
 
-  .font-mono-code {
-    font-family: "Cascadia Mono", "JetBrains Mono", "Consolas", "Microsoft YaHei UI", monospace;
+[data-ui-style="glass"] body,
+[data-ui-style="glass"] #root {
+  background-color: #eef2f7;
+  color: #1d1d1f;
+}
+
+[data-ui-style="glass"].dark body,
+[data-ui-style="glass"].dark #root {
+  background-color: #0b0e14;
+  color: #f3f5f9;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+input:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ============================================================================
+   HeroUI v3 Desktop Console Refinements (strictly scoped)
+   ============================================================================ */
+@layer components {
+  [data-ui-style="heroui"] .chip--sm {
+    padding-inline: 0.5rem;
   }
 }
 
-/* Soft ambient gradient backdrop so clear liquid-glass controls have rich refraction */
-.app-ambient-bg {
+[data-ui-style="heroui"] .card {
+  border-radius: 1rem;
+}
+
+[data-ui-style="heroui"] .tabs__tab {
+  white-space: nowrap;
+}
+
+[data-ui-style="heroui"] .button--secondary,
+[data-ui-style="heroui"] .button--tertiary {
+  --button-fg: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 75%, transparent);
+}
+
+[data-ui-style="heroui"] .select__trigger--secondary,
+[data-ui-style="heroui"] .search-field--secondary .search-field__group {
+  border: 1px solid var(--field-border);
+}
+
+/* ============================================================================
+   Preserved Classic Liquid Glass Theme (strictly scoped)
+   ============================================================================ */
+[data-ui-style="glass"] .app-ambient-bg {
   background-color: #eef2f7;
   background-image:
     radial-gradient(60% 45% at 12% 0%, rgba(0, 122, 255, 0.11) 0%, transparent 70%),
@@ -42,34 +140,12 @@
     radial-gradient(55% 45% at 50% 100%, rgba(52, 199, 89, 0.06) 0%, transparent 72%);
 }
 
-.dark .app-ambient-bg {
+[data-ui-style="glass"].dark .app-ambient-bg {
   background-color: #0b0e14;
   background-image:
     radial-gradient(60% 45% at 12% 0%, rgba(10, 132, 255, 0.18) 0%, transparent 70%),
     radial-gradient(50% 42% at 88% 6%, rgba(94, 92, 230, 0.14) 0%, transparent 72%),
     radial-gradient(55% 45% at 50% 100%, rgba(48, 209, 88, 0.08) 0%, transparent 72%);
-}
-
-/* Crisp custom scrollbars for Windows desktop */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-  cursor: default;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-  cursor: default;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 147, 0.32);
-  border-radius: 999px;
-  cursor: default;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 147, 0.52);
 }
 
 /* Synchronize @ui-sdk dialog backdrop & content exit animations at 150ms */
@@ -103,4 +179,39 @@
 
 .glass-tooltip-enter {
   animation: glass-tooltip-in 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Clean desktop scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  cursor: default;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+  cursor: default;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(142, 142, 147, 0.32);
+  border-radius: 999px;
+  cursor: default;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(142, 142, 147, 0.54);
+}
+
+.scroll-stable {
+  scrollbar-gutter: stable;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

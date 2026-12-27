@@ -1,6 +1,9 @@
-export type ThemeMode = 'light' | 'dark' | 'system';
+import type { ThemeMode, UiStyle } from '@/types';
+
+export type { ThemeMode, UiStyle };
 
 const THEME_STORAGE_KEY = 'app-manager.theme';
+const UI_STYLE_STORAGE_KEY = 'app-manager.ui-style';
 
 export function getCachedTheme(): ThemeMode {
   try {
@@ -24,6 +27,25 @@ export function applyThemeDom(mode: ThemeMode): boolean {
   const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
   const root = document.documentElement;
   root.classList.toggle('dark', isDark);
-  root.dataset.theme = isDark ? 'dark' : 'light';
+  root.classList.toggle('light', !isDark);
+  root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  root.style.colorScheme = isDark ? 'dark' : 'light';
   return isDark;
+}
+
+export function getCachedUiStyle(): UiStyle {
+  try {
+    return localStorage.getItem(UI_STYLE_STORAGE_KEY) === 'glass' ? 'glass' : 'heroui';
+  } catch {
+    return 'heroui';
+  }
+}
+
+export function applyUiStyleDom(style: UiStyle): void {
+  document.documentElement.setAttribute('data-ui-style', style);
+  try {
+    localStorage.setItem(UI_STYLE_STORAGE_KEY, style);
+  } catch {
+    // ignore
+  }
 }
