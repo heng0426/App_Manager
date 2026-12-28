@@ -22,6 +22,8 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Hammer,
+  LayoutGrid,
+  List,
   Loader2,
   Monitor,
   MoreHorizontal,
@@ -87,6 +89,8 @@ interface HeroAndroidViewProps {
   winByAndroidId: Map<string, ManagedAppView>;
   initialSelectedAppId?: string | null;
   onInitialSelectedConsumed?: () => void;
+  viewMode: 'grid' | 'list';
+  onViewModeChange: (mode: 'grid' | 'list') => void;
   onSnapshotChange: Dispatch<SetStateAction<AndroidDashboardSnapshot | null>>;
   onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
   onBuildStarted: (taskId: string, appName: string) => void;
@@ -114,6 +118,8 @@ export function HeroAndroidView({
   winByAndroidId,
   initialSelectedAppId = null,
   onInitialSelectedConsumed,
+  viewMode,
+  onViewModeChange,
   onSnapshotChange: setSnap,
   onNotify,
   onBuildStarted,
@@ -702,6 +708,27 @@ export function HeroAndroidView({
             </SearchField>
 
             <div className="flex shrink-0 items-center gap-2">
+              <Tabs
+                selectedKey={viewMode}
+                onSelectionChange={(k) => {
+                  if (k === 'list' || k === 'grid') onViewModeChange(k);
+                }}
+                className="w-auto"
+              >
+                <Tabs.ListContainer>
+                  <Tabs.List aria-label="视图模式" className="p-0.5">
+                    <Tabs.Tab id="list" className="h-7 px-2.5 text-xs">
+                      <List className="size-3.5" />
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                    <Tabs.Tab id="grid" className="h-7 px-2.5 text-xs">
+                      <LayoutGrid className="size-3.5" />
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+
               <Button
                 size="sm"
                 variant="secondary"
@@ -754,7 +781,7 @@ export function HeroAndroidView({
                 )}
               </Surface>
             </div>
-          ) : (
+          ) : viewMode === 'list' ? (
             <div className="divide-y divide-separator pb-3">
               {orderedApps.map((item) => {
                 const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
@@ -978,6 +1005,216 @@ export function HeroAndroidView({
                         <Tooltip.Content>更多操作</Tooltip.Content>
                       </Tooltip>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 p-3.5 pb-4">
+              {orderedApps.map((item) => {
+                const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
+                const sync = androidSyncHeroMeta(gitBuild.syncState);
+                const peer = winByAndroidId.get(app.id) ?? null;
+                const isManualApk = app.sourceKind === 'manualApk';
+                const hasProject = Boolean(app.projectDir);
+                const installed = Boolean(deviceState?.installed);
+                const running = Boolean(deviceState?.running);
+                const hasApk = Boolean(
+                  gitBuild.effectiveApkPath &&
+                    (gitBuild.builtApkExists || gitBuild.archivedApkExists || isManualApk),
+                );
+                const needsBuild =
+                  gitBuild.syncState === 'notBuilt' || gitBuild.syncState === 'buildBehind';
+                const needsInstall =
+                  hasOnlineDevice &&
+                  (gitBuild.syncState === 'notInstalled' || gitBuild.syncState === 'deviceOutdated');
+                const selected = selectedAppId === app.id;
+                const isDragging = drag.activeId === app.id;
+                const isElevated = isDragging || drag.settlingId === app.id;
+                const busy = busyAppId === app.id;
+                const dotClass = running ? 'bg-success' : installed ? 'bg-accent' : 'bg-muted/45';
+
+                return (
+                  <div
+                    key={app.id}
+                    ref={drag.registerItem(app.id)}
+                    onPointerDown={(e) => drag.handlePointerDown(app.id, e)}
+                    onClick={() => {
+                      if (!drag.shouldSuppressClick()) setSelectedAppId(app.id);
+                    }}
+                    onContextMenu={(e) => openContextMenu(e, item)}
+                    className={`relative will-change-transform ${isElevated ? 'z-30' : 'z-0'}`}
+                  >
+                    <Surface
+                      variant="secondary"
+                      className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors select-none ${
+                        isDragging
+                          ? 'cursor-grabbing border-accent bg-surface shadow-lg'
+                          : selected
+                            ? 'border-accent bg-accent-soft/45'
+                            : canReorder
+                              ? 'cursor-grab border-transparent hover:border-border hover:bg-surface-tertiary/75'
+                              : 'cursor-pointer border-transparent hover:border-border hover:bg-surface-tertiary/75'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface">
+                          {iconDataUrl ? (
+                            <img
+                              src={iconDataUrl}
+                              alt={app.name}
+                              className="size-6 rounded-lg object-contain"
+                              draggable={false}
+                            />
+                          ) : (
+                            <Smartphone className="size-4.5 text-success" />
+                          )}
+                          <span
+                            className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface-secondary ${dotClass}`}
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex h-5.5 items-center gap-1.5">
+                            <span className="min-w-0 truncate text-[13.5px] font-semibold text-foreground">
+                              {app.name}
+                            </span>
+                            {gitBuild.versionName && (
+                              <span className="shrink-0 font-mono text-[10.5px] text-muted tabular-nums">
+                                v{gitBuild.versionName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex h-5 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap">
+                            {!isManualApk && (
+                              <Chip
+                                size="sm"
+                                variant="soft"
+                                color={app.buildVariant === 'release' ? 'success' : 'default'}
+                                className="shrink-0 uppercase"
+                              >
+                                {app.buildVariant}
+                              </Chip>
+                            )}
+                            <Chip size="sm" variant="soft" color={sync.color} className="shrink-0">
+                              {sync.label}
+                            </Chip>
+                            {gitBuild.hasRepo && gitBuild.dirtyCount > 0 && (
+                              <Tooltip>
+                                <Tooltip.Trigger
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenGitCommit(toGitTarget(item));
+                                  }}
+                                  className="shrink-0 cursor-pointer"
+                                >
+                                  <Chip size="sm" variant="soft" color="warning" className="font-mono">
+                                    +{gitBuild.dirtyCount}
+                                  </Chip>
+                                </Tooltip.Trigger>
+                                <Tooltip.Content>有 {gitBuild.dirtyCount} 处未提交改动</Tooltip.Content>
+                              </Tooltip>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex h-4.5 items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                        <span className="min-w-0 truncate font-mono">
+                          {installed && deviceState?.versionName
+                            ? `真机 v${deviceState.versionName} · ${app.packageName}`
+                            : app.packageName}
+                        </span>
+                        {peer && (
+                          <Tooltip>
+                            <Tooltip.Trigger
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onJumpToWindows(peer.app.id);
+                              }}
+                              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-accent hover:underline"
+                            >
+                              <Monitor className="size-3" />
+                              <span>Windows</span>
+                            </Tooltip.Trigger>
+                            <Tooltip.Content>切换到关联 Windows 端 ({peer.app.name})</Tooltip.Content>
+                          </Tooltip>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {isBuilding ? (
+                          <Button size="sm" variant="secondary" fullWidth onPress={onOpenBuildLog} className="h-7 text-xs">
+                            <Loader2 className="size-3 animate-spin text-accent" />
+                            查看构建日志
+                          </Button>
+                        ) : needsBuild && hasProject ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            fullWidth
+                            isDisabled={busy}
+                            onPress={() => void handleBuild(app.id, hasOnlineDevice)}
+                            className="h-7 text-xs [&_svg]:size-3"
+                          >
+                            <Hammer />
+                            {hasOnlineDevice ? '编译装机' : '编译 APK'}
+                          </Button>
+                        ) : needsInstall && hasApk ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            fullWidth
+                            isDisabled={busy}
+                            onPress={() => void handleInstallExisting(app.id, false)}
+                            className="h-7 text-xs [&_svg]:size-3"
+                          >
+                            <Download />
+                            {installed ? '更新安装' : '装到真机'}
+                          </Button>
+                        ) : installed && hasOnlineDevice ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              isDisabled={busy}
+                              onPress={() => void handleLaunch(app.id)}
+                              className="h-7 flex-1 text-xs [&_svg]:size-3"
+                            >
+                              <Play className="fill-current" />
+                              打开
+                            </Button>
+                            {running && (
+                              <Button
+                                size="sm"
+                                variant="danger-soft"
+                                isDisabled={busy}
+                                onPress={() => void handleForceStop(app.id)}
+                                className="h-7 px-2.5 text-xs"
+                              >
+                                强停
+                              </Button>
+                            )}
+                          </>
+                        ) : hasProject ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            fullWidth
+                            isDisabled={busy}
+                            onPress={() => void handleBuild(app.id, false)}
+                            className="h-7 text-xs [&_svg]:size-3"
+                          >
+                            <Hammer />
+                            编译 APK
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="secondary" fullWidth isDisabled className="h-7 text-xs">
+                            等待连接真机
+                          </Button>
+                        )}
+                      </div>
+                    </Surface>
                   </div>
                 );
               })}

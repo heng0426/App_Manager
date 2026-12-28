@@ -881,6 +881,8 @@ export function HeroShell(props: AppShellProps) {
                   winByAndroidId={winByAndroidId}
                   initialSelectedAppId={androidFocusAppId}
                   onInitialSelectedConsumed={onAndroidFocusConsumed}
+                  viewMode={heroViewMode}
+                  onViewModeChange={handleHeroViewModeChange}
                   onSnapshotChange={onAndroidSnapshotChange}
                   onNotify={onNotify}
                   onBuildStarted={(taskId) => onBuildStarted(taskId)}
@@ -898,6 +900,8 @@ export function HeroShell(props: AppShellProps) {
                   snapshot={ossSnapshot}
                   subTab={ossSubTab}
                   onSubTabChange={setOssSubTab}
+                  viewMode={heroViewMode}
+                  onViewModeChange={handleHeroViewModeChange}
                   onSnapshotChange={onOssSnapshotChange}
                   onNotify={onNotify}
                   onJumpToWindows={onJumpToWindows}
@@ -913,7 +917,7 @@ export function HeroShell(props: AppShellProps) {
                 />
               ) : nav.kind === 'settings' ? (
                 <HeroSettingsView
-                  appVersion={snapshot.appVersion || '1.7.0'}
+                  appVersion={snapshot.appVersion || '1.8.0'}
                   settings={snapshot.settings}
                   uiStyle={uiStyle}
                   onChangeUiStyle={onChangeUiStyle}

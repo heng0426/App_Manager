@@ -12,11 +12,19 @@ import {
   AlertTriangle,
   Battery,
   Download,
+  GitCommitHorizontal,
+  Hammer,
+  LayoutGrid,
+  List,
   Loader2,
+  Monitor,
+  MoreHorizontal,
+  Play,
   Plus,
   RefreshCw,
   Search,
   Smartphone,
+  Square,
   Usb,
   Wifi,
 } from 'lucide-react';
@@ -41,8 +49,11 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs';
 import { useSortableDrag } from '@/hooks/useSortableDrag';
 import { api, pickApkFile } from '@/lib/api';
+import { androidSyncMeta } from '@/lib/format';
+import { pairedWindowsBadge } from '@/lib/pairing';
 import type {
   AndroidAppView,
   AndroidDashboardSnapshot,
@@ -98,6 +109,7 @@ export function AndroidView({
 }: AndroidViewProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [switchingSerial, setSwitchingSerial] = useState<string | null>(null);
   const [adhocInstalling, setAdhocInstalling] = useState(false);
@@ -557,14 +569,28 @@ export function AndroidView({
             </span>
           </div>
 
-          <div className="w-60">
-            <GlassInput
+          <div className="flex items-center gap-2">
+            <div className="w-60">
+              <GlassInput
+                size="sm"
+                value={search}
+                onValueChange={setSearch}
+                placeholder="搜索应用或包名…"
+                start={<Search className="h-3.5 w-3.5 opacity-60" />}
+                clearable
+              />
+            </div>
+
+            <GlassTabs<'grid' | 'list'>
+              aria-label="视图切换"
               size="sm"
-              value={search}
-              onValueChange={setSearch}
-              placeholder="搜索应用或包名…"
-              start={<Search className="h-3.5 w-3.5 opacity-60" />}
-              clearable
+              value={viewMode}
+              onValueChange={setViewMode}
+              highlightClassName="bg-white dark:bg-[#232A38]"
+              options={[
+                { value: 'grid', label: '', icon: <LayoutGrid /> },
+                { value: 'list', label: '', icon: <List /> },
+              ]}
             />
           </div>
         </div>
@@ -597,7 +623,7 @@ export function AndroidView({
               </div>
             )}
           </div>
-        ) : (
+        ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {orderedApps.map((item) => {
               const id = item.app.id;
@@ -636,6 +662,248 @@ export function AndroidView({
                     onOpenBuildLog={onOpenBuildLog}
                     onJumpToWindows={onJumpToWindows}
                   />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {orderedApps.map((item) => {
+              const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
+              const sync = androidSyncMeta(gitBuild.syncState);
+              const peer = winByAndroidId.get(app.id) ?? null;
+              const winBadge = peer ? pairedWindowsBadge(peer) : null;
+              const isManualApk = app.sourceKind === 'manualApk';
+              const hasProject = Boolean(app.projectDir);
+              const installed = Boolean(deviceState?.installed);
+              const running = Boolean(deviceState?.running);
+              const hasApk = Boolean(
+                gitBuild.effectiveApkPath &&
+                  (gitBuild.builtApkExists || gitBuild.archivedApkExists || isManualApk),
+              );
+              const needsBuild =
+                gitBuild.syncState === 'notBuilt' || gitBuild.syncState === 'buildBehind';
+              const needsInstall =
+                hasOnlineDevice &&
+                (gitBuild.syncState === 'notInstalled' || gitBuild.syncState === 'deviceOutdated');
+              const isDraggingThis = drag.activeId === app.id;
+              const isSettlingThis = drag.settlingId === app.id;
+              const busy = busyAppId === app.id;
+              const dotClass = running
+                ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]'
+                : installed
+                  ? 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.55)]'
+                  : 'bg-neutral-400/75 dark:bg-neutral-500';
+              const dotTooltip = running
+                ? '真机运行中'
+                : installed
+                  ? '已安装到真机'
+                  : hasOnlineDevice
+                    ? '真机未安装'
+                    : '未连接真机';
+
+              return (
+                <div
+                  key={app.id}
+                  ref={drag.registerItem(app.id)}
+                  onPointerDown={(e) => drag.handlePointerDown(app.id, e)}
+                  className={
+                    isDraggingThis
+                      ? 'relative z-30 will-change-transform'
+                      : isSettlingThis
+                        ? 'relative z-20 will-change-transform'
+                        : 'relative'
+                  }
+                >
+                  <GlassCard
+                    onClick={() => {
+                      if (!drag.shouldSuppressClick()) setSelectedAppId(app.id);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleOpenContextMenu(e, item);
+                    }}
+                    className={`flex items-center gap-3 rounded-2xl px-4 py-2.5 select-none ${
+                      isDraggingThis
+                        ? 'cursor-grabbing ring-2 ring-[#007AFF]/45 shadow-xl dark:ring-[#4EA8FF]/50'
+                        : canReorder
+                          ? 'cursor-grab'
+                          : 'cursor-pointer'
+                    }`}
+                  >
+                    <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.07] bg-white/75 dark:border-white/[0.1] dark:bg-white/[0.08]">
+                      {iconDataUrl ? (
+                        <img
+                          src={iconDataUrl}
+                          alt={app.name}
+                          className="h-6 w-6 rounded-lg object-contain"
+                          draggable={false}
+                        />
+                      ) : (
+                        <Smartphone className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      <span
+                        data-tooltip={dotTooltip}
+                        className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#1B202C] ${dotClass}`}
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-[14px] font-semibold">{app.name}</span>
+                        {gitBuild.versionName && (
+                          <span className="rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono-code text-[10px] text-[#636C7A] tabular-nums dark:bg-white/[0.08] dark:text-[#98A4B8]">
+                            v{gitBuild.versionName}
+                          </span>
+                        )}
+                        {!isManualApk && (
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                              app.buildVariant === 'release'
+                                ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-sky-500/14 text-sky-700 dark:text-sky-300'
+                            }`}
+                          >
+                            {app.buildVariant}
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${sync.toneClass}`}
+                        >
+                          {sync.label}
+                        </span>
+                        {gitBuild.hasRepo && gitBuild.dirtyCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenGitCommit(toGitTarget(item));
+                            }}
+                            data-tooltip={`有 ${gitBuild.dirtyCount} 处未提交改动，点击快速提交`}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/14 px-2 py-0.5 text-[11px] font-medium text-orange-700 dark:text-orange-300"
+                          >
+                            <GitCommitHorizontal className="h-2.5 w-2.5" />
+                            未提交
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="hidden items-center gap-2.5 text-[12px] text-[#636C7A] tabular-nums md:flex dark:text-[#98A4B8]">
+                      <span className="max-w-[200px] truncate font-mono-code text-[11px]">
+                        {app.packageName}
+                      </span>
+                      {installed && deviceState?.versionName && (
+                        <span className="shrink-0 font-mono-code text-[11px]">
+                          真机 v{deviceState.versionName}
+                        </span>
+                      )}
+                      {peer && winBadge && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpToWindows(peer.app.id);
+                          }}
+                          data-tooltip={`点击切换到关联 Windows 端 (${peer.app.name})`}
+                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${winBadge.toneClass}`}
+                        >
+                          <Monitor className="h-2.5 w-2.5" />
+                          {winBadge.label}
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex shrink-0 items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isBuilding ? (
+                        <GlassButton
+                          size="sm"
+                          material="tinted"
+                          onClick={onOpenBuildLog}
+                          icon={<Loader2 className="animate-spin" />}
+                          iconPosition="start"
+                          className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                        >
+                          构建中
+                        </GlassButton>
+                      ) : needsBuild && hasProject ? (
+                        <GlassButton
+                          size="sm"
+                          material="tinted"
+                          disabled={busy}
+                          onClick={() => void handleBuild(app.id, hasOnlineDevice)}
+                          icon={<Hammer />}
+                          iconPosition="start"
+                          className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                        >
+                          {hasOnlineDevice ? '编译装机' : '编译 APK'}
+                        </GlassButton>
+                      ) : needsInstall && hasApk ? (
+                        <GlassButton
+                          size="sm"
+                          material="tinted"
+                          disabled={busy}
+                          onClick={() => void handleInstallExisting(app.id, false)}
+                          icon={<Download />}
+                          iconPosition="start"
+                          className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                        >
+                          {installed ? '更新安装' : '安装'}
+                        </GlassButton>
+                      ) : installed && hasOnlineDevice ? (
+                        <>
+                          <GlassButton
+                            size="sm"
+                            material="tinted"
+                            disabled={busy}
+                            onClick={() => void handleLaunch(app.id)}
+                            icon={<Play className="fill-current" />}
+                            iconPosition="start"
+                            className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                          >
+                            打开
+                          </GlassButton>
+                          {running && (
+                            <GlassButton
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => void handleForceStop(app.id)}
+                              icon={<Square className="fill-current" />}
+                              iconPosition="start"
+                              className="px-2.5! text-rose-600 dark:text-rose-400"
+                            >
+                              强停
+                            </GlassButton>
+                          )}
+                        </>
+                      ) : hasProject ? (
+                        <GlassButton
+                          size="sm"
+                          material="tinted"
+                          disabled={busy}
+                          onClick={() => void handleBuild(app.id, false)}
+                          icon={<Hammer />}
+                          iconPosition="start"
+                          className="bg-[#007AFF] px-3! text-white dark:bg-[#0A84FF]"
+                        >
+                          编译 APK
+                        </GlassButton>
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label="更多操作"
+                        data-tooltip="更多操作"
+                        onClick={(e) => handleOpenContextMenu(e, item)}
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6E7787] hover:bg-black/[0.06] dark:hover:bg-white/[0.1]"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </GlassCard>
                 </div>
               );
             })}

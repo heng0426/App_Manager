@@ -210,7 +210,7 @@ export function GlassShell(props: AppShellProps) {
             />
           ) : nav.kind === 'settings' && snapshot ? (
             <SettingsView
-              appVersion={snapshot.appVersion || '1.7.0'}
+              appVersion={snapshot.appVersion || '1.8.0'}
               settings={snapshot.settings}
               uiStyle={uiStyle}
               onChangeUiStyle={onChangeUiStyle}
