@@ -9,7 +9,9 @@ import {
   ExternalLink,
   EyeOff,
   FolderOpen,
+  LayoutGrid,
   Link2,
+  List,
   Loader2,
   Monitor,
   MoreHorizontal,
@@ -103,6 +105,8 @@ interface HeroOssViewProps {
   snapshot: OssDashboardSnapshot | null;
   subTab: HeroOssSubTab;
   onSubTabChange: (tab: HeroOssSubTab) => void;
+  viewMode: 'grid' | 'list';
+  onViewModeChange: (mode: 'grid' | 'list') => void;
   onSnapshotChange: (next: OssDashboardSnapshot) => void;
   onNotify: (kind: 'success' | 'error' | 'info', msg: string) => void;
   onJumpToWindows: (managedAppId: string) => void;
@@ -113,6 +117,8 @@ interface HeroOssViewProps {
 export function HeroOssView({
   snapshot,
   subTab,
+  viewMode,
+  onViewModeChange,
   onSnapshotChange,
   onNotify,
   onJumpToWindows,
@@ -624,13 +630,13 @@ export function HeroOssView({
           {/* Left Primary Pane */}
           <Card className="flex min-w-0 flex-1 flex-col overflow-hidden p-0">
             <div className="shrink-0 space-y-2.5 border-b border-separator px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <SearchField
                   variant="secondary"
                   aria-label="搜索开源软件"
                   value={search}
                   onChange={setSearch}
-                  className="min-w-[130px] flex-1 sm:max-w-[200px]"
+                  className="min-w-[160px] flex-1 sm:max-w-[260px]"
                 >
                   <SearchField.Group className="h-8.5">
                     <SearchField.SearchIcon />
@@ -639,16 +645,7 @@ export function HeroOssView({
                   </SearchField.Group>
                 </SearchField>
 
-                <div className="w-[114px] shrink-0">
-                  <HeroSelect
-                    aria-label="安装方式筛选"
-                    value={kindFilter}
-                    onValueChange={setKindFilter}
-                    options={KIND_FILTER_OPTIONS}
-                  />
-                </div>
-
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <Tooltip>
                     <Button
                       size="sm"
@@ -693,35 +690,68 @@ export function HeroOssView({
                 </div>
               </div>
 
-              {allTags.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTag(null)}
-                    className={`h-6 cursor-pointer rounded-full px-2.5 text-[11px] font-medium transition-colors ${
-                      selectedTag === null
-                        ? 'bg-accent text-accent-foreground'
-                        : 'bg-surface-secondary text-muted hover:bg-surface-tertiary hover:text-foreground'
-                    }`}
-                  >
-                    全部标签
-                  </button>
-                  {allTags.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setSelectedTag(selectedTag === t ? null : t)}
-                      className={`h-6 cursor-pointer rounded-full px-2.5 text-[11px] font-medium transition-colors ${
-                        selectedTag === t
-                          ? 'bg-accent text-accent-foreground'
-                          : 'bg-surface-secondary text-muted hover:bg-surface-tertiary hover:text-foreground'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <div className="w-[112px] shrink-0">
+                    <HeroSelect
+                      aria-label="安装方式筛选"
+                      value={kindFilter}
+                      onValueChange={setKindFilter}
+                      options={KIND_FILTER_OPTIONS}
+                    />
+                  </div>
+                  {allTags.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTag(null)}
+                        className={`h-6 cursor-pointer rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+                          selectedTag === null
+                            ? 'bg-accent text-accent-foreground'
+                            : 'bg-surface-secondary text-muted hover:bg-surface-tertiary hover:text-foreground'
+                        }`}
+                      >
+                        全部标签
+                      </button>
+                      {allTags.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setSelectedTag(selectedTag === t ? null : t)}
+                          className={`h-6 cursor-pointer rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+                            selectedTag === t
+                              ? 'bg-accent text-accent-foreground'
+                              : 'bg-surface-secondary text-muted hover:bg-surface-tertiary hover:text-foreground'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </>
+                  )}
                 </div>
-              )}
+
+                <Tabs
+                  selectedKey={viewMode}
+                  onSelectionChange={(k) => {
+                    if (k === 'list' || k === 'grid') onViewModeChange(k);
+                  }}
+                  className="w-auto shrink-0"
+                >
+                  <Tabs.ListContainer>
+                    <Tabs.List aria-label="视图模式" className="p-0.5">
+                      <Tabs.Tab id="list" className="h-7 px-2.5 text-xs">
+                        <List className="size-3.5" />
+                        <Tabs.Indicator />
+                      </Tabs.Tab>
+                      <Tabs.Tab id="grid" className="h-7 px-2.5 text-xs">
+                        <LayoutGrid className="size-3.5" />
+                        <Tabs.Indicator />
+                      </Tabs.Tab>
+                    </Tabs.List>
+                  </Tabs.ListContainer>
+                </Tabs>
+              </div>
             </div>
 
             <div className="scroll-stable min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -752,7 +782,7 @@ export function HeroOssView({
                     )}
                   </Surface>
                 </div>
-              ) : (
+              ) : viewMode === 'list' ? (
                 <div className="divide-y divide-separator pb-3">
                   {displayApps.map((item) => {
                     const {
@@ -917,6 +947,178 @@ export function HeroOssView({
                             <Tooltip.Content>更多操作</Tooltip.Content>
                           </Tooltip>
                         </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 p-3.5 pb-4">
+                  {displayApps.map((item) => {
+                    const {
+                      app,
+                      iconDataUrl,
+                      running,
+                      exeExists,
+                      repoInfo,
+                      latestRelease,
+                      updateState,
+                      activeTask,
+                    } = item;
+                    const hasUpdate = updateState === 'updateAvailable' && Boolean(latestRelease);
+                    const selected = selectedAppId === app.id;
+                    const isDragging = drag.activeId === app.id;
+                    const isElevated = isDragging || drag.settlingId === app.id;
+                    const busy = busyAppId === app.id;
+
+                    return (
+                      <div
+                        key={app.id}
+                        ref={drag.registerItem(app.id)}
+                        onPointerDown={(e) => drag.handlePointerDown(app.id, e)}
+                        onClick={() => {
+                          if (!drag.shouldSuppressClick()) setSelectedAppId(app.id);
+                        }}
+                        onContextMenu={(e) => openContextMenu(e, item)}
+                        className={`relative will-change-transform ${isElevated ? 'z-30' : 'z-0'}`}
+                      >
+                        <Surface
+                          variant="secondary"
+                          className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors select-none ${
+                            isDragging
+                              ? 'cursor-grabbing border-accent bg-surface shadow-lg'
+                              : selected
+                                ? 'border-accent bg-accent-soft/45'
+                                : canReorder
+                                  ? 'cursor-grab border-transparent hover:border-border hover:bg-surface-tertiary/75'
+                                  : 'cursor-pointer border-transparent hover:border-border hover:bg-surface-tertiary/75'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface">
+                              {iconDataUrl ? (
+                                <img
+                                  src={iconDataUrl}
+                                  alt={app.name}
+                                  className="size-6 object-contain"
+                                  draggable={false}
+                                />
+                              ) : (
+                                <Package className="size-4.5 text-accent" />
+                              )}
+                              <span
+                                className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface-secondary ${
+                                  running ? 'bg-success' : 'bg-muted/45'
+                                }`}
+                              />
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex h-5.5 items-center gap-1.5">
+                                <span className="min-w-0 truncate text-[13.5px] font-semibold text-foreground">
+                                  {app.name}
+                                </span>
+                                {app.installedVersion && (
+                                  <span className="shrink-0 font-mono text-[10.5px] text-muted tabular-nums">
+                                    v{app.installedVersion}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex h-5 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap">
+                                <Chip
+                                  size="sm"
+                                  variant="soft"
+                                  color={ossInstallKindHeroColor(app.installKind)}
+                                  className="shrink-0"
+                                >
+                                  {ossInstallKindLabel(app.installKind)}
+                                </Chip>
+                                {hasUpdate && latestRelease && (
+                                  <Chip size="sm" variant="soft" color="warning" className="shrink-0 gap-1 font-mono tabular-nums">
+                                    <ArrowUpCircle className="size-2.5" />
+                                    v{latestRelease.version}
+                                  </Chip>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex h-4.5 items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+                            <span className="min-w-0 truncate font-mono">{app.repoFullName}</span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {repoInfo && repoInfo.stars > 0 && (
+                                <span className="inline-flex items-center gap-0.5 font-mono">
+                                  <Star className="size-3 text-warning" />
+                                  {formatStars(repoInfo.stars)}
+                                </span>
+                              )}
+                              {app.linkedManagedAppId && (
+                                <Tooltip>
+                                  <Tooltip.Trigger
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onJumpToWindows(app.linkedManagedAppId!);
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-0.5 text-accent hover:underline"
+                                  >
+                                    <Monitor className="size-3" />
+                                    <span>已联动</span>
+                                  </Tooltip.Trigger>
+                                  <Tooltip.Content>已联动至 Windows 应用，点击跳转</Tooltip.Content>
+                                </Tooltip>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            {activeTask ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                fullWidth
+                                onPress={() => setSelectedAppId(app.id)}
+                                className="h-7 text-xs [&_svg]:size-3"
+                              >
+                                <Loader2 className="animate-spin text-accent" />
+                                {ossTaskStageLabel(activeTask.stage)}
+                                {activeTask.stage === 'downloading' ? ` ${activeTask.percent}%` : ''}
+                              </Button>
+                            ) : hasUpdate ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                fullWidth
+                                isDisabled={busy}
+                                onPress={() => void handleQuickUpdate(app.id)}
+                                className="h-7 text-xs text-warning [&_svg]:size-3"
+                              >
+                                <ArrowUpCircle />
+                                更新
+                              </Button>
+                            ) : exeExists ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                fullWidth
+                                isDisabled={busy}
+                                onPress={() => void handleLaunchOrFocus(app.id)}
+                                className="h-7 text-xs [&_svg]:size-3"
+                              >
+                                {running ? <AppWindow /> : <Play className="fill-current" />}
+                                {running ? '唤醒' : '打开'}
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                fullWidth
+                                onPress={() => setSelectedAppId(app.id)}
+                                className="h-7 text-xs"
+                              >
+                                查看详情
+                              </Button>
+                            )}
+                          </div>
+                        </Surface>
                       </div>
                     );
                   })}
