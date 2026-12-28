@@ -9,6 +9,7 @@ import {
   Loader2,
   Minus,
   Monitor,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -193,6 +194,15 @@ export function HeroShell(props: AppShellProps) {
       setWinSubFilter('all');
     }
   }, [nav.kind]);
+
+  // Clear selected app if switching into a scene group that does not contain it
+  useEffect(() => {
+    if (nav.kind === 'group' && activeGroup && selectedAppId) {
+      if (!activeGroup.appIds.includes(selectedAppId)) {
+        onSelectApp(null);
+      }
+    }
+  }, [nav.kind, activeGroup?.id, activeGroup?.appIds, selectedAppId, onSelectApp]);
 
   const runningApps = useMemo(() => apps.filter((a) => a.runtime.state !== 'stopped'), [apps]);
   const totalMemory = useMemo(
@@ -397,14 +407,19 @@ export function HeroShell(props: AppShellProps) {
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 {ossUpdatableCount > 0 && (
-                  <Chip
-                    size="sm"
-                    variant="soft"
-                    color="warning"
-                    className="h-5 px-1.5 font-mono text-[10.5px] tabular-nums"
-                  >
-                    {ossUpdatableCount}
-                  </Chip>
+                  <Tooltip>
+                    <Tooltip.Trigger className="inline-flex">
+                      <Chip
+                        size="sm"
+                        variant="soft"
+                        color="warning"
+                        className="h-5 px-1.5 font-mono text-[10.5px] tabular-nums"
+                      >
+                        {ossUpdatableCount}
+                      </Chip>
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>{ossUpdatableCount} 款开源软件有新版本</Tooltip.Content>
+                  </Tooltip>
                 )}
                 <Chip
                   size="sm"
@@ -646,6 +661,39 @@ export function HeroShell(props: AppShellProps) {
                 {pageTitle}
               </h1>
             </div>
+
+            {/* Contextual Group Controls in Top Bar */}
+            {nav.kind === 'group' && activeGroup && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onPress={() => onLaunchGroup(activeGroup.id)}
+                  className="h-7 px-2.5 text-xs [&_svg]:size-3"
+                >
+                  <Play className="fill-current" />
+                  {activeGroup.launchSilent ? '静默启组' : '整组启动'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger-soft"
+                  onPress={() => onCloseGroup(activeGroup.id)}
+                  className="h-7 px-2.5 text-xs [&_svg]:size-3"
+                >
+                  <Square className="fill-current" />
+                  整组关闭
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => onGroupDialogChange({ open: true, editing: activeGroup })}
+                  className="h-7 px-2.5 text-xs [&_svg]:size-3"
+                >
+                  <Pencil />
+                  编辑分组
+                </Button>
+              </div>
+            )}
 
             {/* Contextual Sub-Tabs for Windows Apps */}
             {(nav.kind === 'all' || nav.kind === 'running') && (
@@ -928,7 +976,6 @@ export function HeroShell(props: AppShellProps) {
                   onOpenPath={onOpenPath}
                   onOpenUrl={onOpenUrl}
                   onCreateGroup={() => onGroupDialogChange({ open: true, editing: null })}
-                  onEditGroup={(g) => onGroupDialogChange({ open: true, editing: g })}
                   onLaunchGroup={onLaunchGroup}
                   onCloseGroup={onCloseGroup}
                 />

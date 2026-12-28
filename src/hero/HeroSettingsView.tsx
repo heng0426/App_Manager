@@ -207,7 +207,23 @@ export function HeroSettingsView({
     setDraft((prev) => ({ ...prev, android: { ...prev.android, [key]: value } }));
   };
 
-  const dirty = JSON.stringify(draft) !== settingsKey;
+  const workspaceDirty =
+    draft.workspaceRoot !== settings.workspaceRoot || draft.deployRoot !== settings.deployRoot;
+  const androidPathsDirty =
+    draft.android.jdkHome !== settings.android.jdkHome ||
+    draft.android.sdkRoot !== settings.android.sdkRoot ||
+    draft.android.gradleUserHome !== settings.android.gradleUserHome ||
+    draft.android.androidUserHome !== settings.android.androidUserHome;
+  const proxyDirty =
+    (draft.proxy?.mode ?? 'system') !== (settings.proxy?.mode ?? 'system') ||
+    (draft.proxy?.url ?? '') !== (settings.proxy?.url ?? '');
+  const ossDirty =
+    ossPatDraft.trim().length > 0 ||
+    (ossSnapshot !== null &&
+      (JSON.stringify(ossScanDirs) !== JSON.stringify(ossSnapshot.settings.scanDirs) ||
+        ossInstallRoot !== ossSnapshot.settings.defaultInstallRoot ||
+        ossExcludeDev !== ossSnapshot.settings.excludeDevToolchains ||
+        ossAutoCheck !== ossSnapshot.settings.autoCheckUpdates));
 
   const commit = async (next: AppSettings) => {
     setSaving(true);
@@ -249,40 +265,12 @@ export function HeroSettingsView({
   };
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-5 pb-10">
       {/* Section 1: Appearance & UI Style (One-click Theme Switcher!) */}
       <Card className="p-5">
         <Card.Header className="min-h-8 flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Card.Title className="text-[15px]">外观与界面风格</Card.Title>
-            {dirty && (
-              <Chip size="sm" variant="soft" color="warning">
-                有未保存修改
-              </Chip>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => void onRescan()}
-              className="[&_svg]:size-3.5"
-            >
-              <RefreshCw />
-              重扫同级项目
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              isPending={saving}
-              isDisabled={!dirty}
-              onPress={() => void commit(draft)}
-              className="[&_svg]:size-3.5"
-            >
-              <Save />
-              {saving ? '保存中...' : '保存设置'}
-            </Button>
-          </div>
+          <Card.Title className="text-[15px]">外观与界面风格</Card.Title>
+          <span className="shrink-0 text-xs text-muted">切换后立即生效</span>
         </Card.Header>
 
         <Card.Content className="space-y-4 pt-2">
@@ -376,8 +364,9 @@ export function HeroSettingsView({
 
       {/* Section 2: Window Behavior & Global Hotkey */}
       <Card className="p-5">
-        <Card.Header className="min-h-7">
+        <Card.Header className="min-h-8 flex-row items-center justify-between gap-3">
           <Card.Title className="text-[15px]">常规行为与全局快捷键</Card.Title>
+          <span className="shrink-0 text-xs text-muted">修改后立即生效</span>
         </Card.Header>
 
         <Card.Content className="space-y-4 pt-2">
@@ -482,8 +471,43 @@ export function HeroSettingsView({
 
       {/* Section 3: Workspace & Deployment Paths */}
       <Card className="p-5">
-        <Card.Header className="min-h-7">
-          <Card.Title className="text-[15px]">工作区与独立部署目录</Card.Title>
+        <Card.Header className="min-h-8 flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Card.Title className="text-[15px]">工作区与独立部署目录</Card.Title>
+            {workspaceDirty && (
+              <Chip size="sm" variant="soft" color="warning">
+                未保存
+              </Chip>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => void onRescan()}
+              className="[&_svg]:size-3.5"
+            >
+              <RefreshCw />
+              重扫同级项目
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              isPending={saving}
+              isDisabled={!workspaceDirty}
+              onPress={() =>
+                void commit({
+                  ...settings,
+                  workspaceRoot: draft.workspaceRoot,
+                  deployRoot: draft.deployRoot,
+                })
+              }
+              className="[&_svg]:size-3.5"
+            >
+              <Save />
+              保存目录
+            </Button>
+          </div>
         </Card.Header>
 
         <Card.Content className="space-y-4 pt-2">
@@ -578,18 +602,42 @@ export function HeroSettingsView({
             <Smartphone className="size-4 text-success" />
             <Card.Title className="text-[15px]">Android 工具链与装机</Card.Title>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { label: 'ADB', ok: androidToolchain.adbOk },
-              { label: 'JDK', ok: androidToolchain.javaOk },
-              { label: 'SDK', ok: androidToolchain.sdkOk },
-              { label: 'aapt2', ok: Boolean(androidToolchain.aapt2Path) },
-            ].map((item) => (
-              <Chip key={item.label} size="sm" variant="soft" color={item.ok ? 'success' : 'danger'} className="gap-1">
-                {item.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
-                {item.label}
-              </Chip>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { label: 'ADB', ok: androidToolchain.adbOk },
+                { label: 'JDK', ok: androidToolchain.javaOk },
+                { label: 'SDK', ok: androidToolchain.sdkOk },
+                { label: 'aapt2', ok: Boolean(androidToolchain.aapt2Path) },
+              ].map((item) => (
+                <Chip key={item.label} size="sm" variant="soft" color={item.ok ? 'success' : 'danger'} className="gap-1">
+                  {item.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+                  {item.label}
+                </Chip>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              isPending={saving}
+              isDisabled={!androidPathsDirty}
+              onPress={() =>
+                void commit({
+                  ...settings,
+                  android: {
+                    ...settings.android,
+                    jdkHome: draft.android.jdkHome,
+                    sdkRoot: draft.android.sdkRoot,
+                    gradleUserHome: draft.android.gradleUserHome,
+                    androidUserHome: draft.android.androidUserHome,
+                  },
+                })
+              }
+              className="shrink-0 [&_svg]:size-3.5"
+            >
+              <Save />
+              保存路径
+            </Button>
           </div>
         </Card.Header>
 
@@ -610,58 +658,66 @@ export function HeroSettingsView({
           <Separator />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TextField
-              fullWidth
-              variant="secondary"
-              value={draft.android.jdkHome}
-              onChange={(v) => updateAndroidDraft('jdkHome', v)}
-            >
-              <Label className="text-xs text-muted">JAVA_HOME</Label>
-              <Input
-                variant="secondary"
-                placeholder={androidToolchain.javaHome ?? '自动探测'}
-                className="h-9 font-mono text-xs"
-              />
-            </TextField>
-            <TextField
-              fullWidth
-              variant="secondary"
-              value={draft.android.sdkRoot}
-              onChange={(v) => updateAndroidDraft('sdkRoot', v)}
-            >
-              <Label className="text-xs text-muted">ANDROID_HOME</Label>
-              <Input
-                variant="secondary"
-                placeholder={androidToolchain.sdkRoot ?? '自动探测'}
-                className="h-9 font-mono text-xs"
-              />
-            </TextField>
-            <TextField
-              fullWidth
-              variant="secondary"
-              value={draft.android.gradleUserHome}
-              onChange={(v) => updateAndroidDraft('gradleUserHome', v)}
-            >
-              <Label className="text-xs text-muted">GRADLE_USER_HOME</Label>
-              <Input
-                variant="secondary"
-                placeholder={androidToolchain.gradleUserHome ?? '自动探测'}
-                className="h-9 font-mono text-xs"
-              />
-            </TextField>
-            <TextField
-              fullWidth
-              variant="secondary"
-              value={draft.android.androidUserHome}
-              onChange={(v) => updateAndroidDraft('androidUserHome', v)}
-            >
-              <Label className="text-xs text-muted">ANDROID_USER_HOME</Label>
-              <Input
-                variant="secondary"
-                placeholder={androidToolchain.androidUserHome ?? '自动探测'}
-                className="h-9 font-mono text-xs"
-              />
-            </TextField>
+            {(
+              [
+                {
+                  key: 'jdkHome',
+                  label: 'JAVA_HOME',
+                  value: draft.android.jdkHome,
+                  placeholder: androidToolchain.javaHome ?? '自动探测',
+                },
+                {
+                  key: 'sdkRoot',
+                  label: 'ANDROID_HOME',
+                  value: draft.android.sdkRoot,
+                  placeholder: androidToolchain.sdkRoot ?? '自动探测',
+                },
+                {
+                  key: 'gradleUserHome',
+                  label: 'GRADLE_USER_HOME',
+                  value: draft.android.gradleUserHome,
+                  placeholder: androidToolchain.gradleUserHome ?? '自动探测',
+                },
+                {
+                  key: 'androidUserHome',
+                  label: 'ANDROID_USER_HOME',
+                  value: draft.android.androidUserHome,
+                  placeholder: androidToolchain.androidUserHome ?? '自动探测',
+                },
+              ] as const
+            ).map((field) => (
+              <div key={field.key} className="flex items-end gap-1.5">
+                <TextField
+                  fullWidth
+                  variant="secondary"
+                  value={field.value}
+                  onChange={(v) => updateAndroidDraft(field.key, v)}
+                >
+                  <Label className="text-xs text-muted">{field.label}</Label>
+                  <Input
+                    variant="secondary"
+                    placeholder={field.placeholder}
+                    className="h-9 font-mono text-xs"
+                  />
+                </TextField>
+                <Tooltip>
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`选择 ${field.label} 目录`}
+                    onPress={async () => {
+                      const dir = await pickFolder(field.value || undefined);
+                      if (dir) updateAndroidDraft(field.key, dir);
+                    }}
+                    className="size-9 min-w-9 shrink-0 [&_svg]:size-3.5"
+                  >
+                    <FolderOpen />
+                  </Button>
+                  <Tooltip.Content>选择 {field.label} 目录</Tooltip.Content>
+                </Tooltip>
+              </div>
+            ))}
           </div>
         </Card.Content>
       </Card>
@@ -691,6 +747,7 @@ export function HeroSettingsView({
             size="sm"
             variant="primary"
             isPending={savingOss}
+            isDisabled={!ossDirty}
             onPress={() => void handleSaveOssSettings()}
             className="shrink-0 [&_svg]:size-3.5"
           >
@@ -721,24 +778,39 @@ export function HeroSettingsView({
                 <Surface
                   key={dir}
                   variant="secondary"
-                  className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 font-mono text-xs text-foreground"
+                  className="flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 font-mono text-xs text-foreground"
                 >
                   <span className="truncate">{dir}</span>
-                  {ossScanDirs.length > 1 && (
+                  <div className="flex shrink-0 items-center gap-1">
                     <Tooltip>
                       <Button
                         isIconOnly
                         size="sm"
                         variant="ghost"
-                        aria-label="移除扫描目录"
-                        onPress={() => setOssScanDirs(ossScanDirs.filter((d) => d !== dir))}
-                        className="size-6 min-w-6 text-danger hover:bg-danger/12 [&_svg]:size-3.5"
+                        aria-label="打开扫描目录"
+                        onPress={() => onOpenPath(dir)}
+                        className="size-6 min-w-6 text-muted hover:text-foreground [&_svg]:size-3.5"
                       >
-                        <Trash2 />
+                        <FolderOpen />
                       </Button>
-                      <Tooltip.Content>移除目录</Tooltip.Content>
+                      <Tooltip.Content>在资源管理器打开</Tooltip.Content>
                     </Tooltip>
-                  )}
+                    {ossScanDirs.length > 1 && (
+                      <Tooltip>
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label="移除扫描目录"
+                          onPress={() => setOssScanDirs(ossScanDirs.filter((d) => d !== dir))}
+                          className="size-6 min-w-6 text-danger hover:bg-danger/12 [&_svg]:size-3.5"
+                        >
+                          <Trash2 />
+                        </Button>
+                        <Tooltip.Content>移除目录</Tooltip.Content>
+                      </Tooltip>
+                    )}
+                  </div>
                 </Surface>
               ))}
             </div>
@@ -993,6 +1065,18 @@ export function HeroSettingsView({
                   <RefreshCw className={scanningProxy ? 'animate-spin' : undefined} />
                   扫描系统代理
                 </Button>
+                {proxyDirty && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    isPending={saving}
+                    onPress={() => void commit({ ...settings, proxy: draft.proxy })}
+                    className="h-9 shrink-0 [&_svg]:size-3.5"
+                  >
+                    <Save />
+                    保存代理
+                  </Button>
+                )}
               </div>
             )}
           </div>

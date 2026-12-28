@@ -30,14 +30,8 @@ export function HeroBuildLogDrawer({
   useEffect(() => {
     if (open) {
       setRendered(true);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
+      const timer = window.setTimeout(() => setVisible(true), 16);
+      return () => window.clearTimeout(timer);
     }
     setVisible(false);
     const timer = window.setTimeout(() => setRendered(false), 220);
@@ -83,7 +77,9 @@ export function HeroBuildLogDrawer({
           transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           boxShadow: 'var(--overlay-shadow)',
         }}
-        className="absolute top-0 right-0 bottom-0 flex w-[600px] max-w-[94vw] flex-col border-l border-separator bg-surface text-foreground will-change-transform"
+        className={`absolute top-0 right-0 bottom-0 flex ${
+          tasks.length > 0 ? 'w-[600px]' : 'w-[460px]'
+        } max-w-[94vw] flex-col border-l border-separator bg-surface text-foreground will-change-transform`}
       >
         <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-separator px-5">
           <div className="flex min-w-0 items-center gap-2">

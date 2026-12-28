@@ -50,7 +50,10 @@ export function TitleBar({
   const handleClose = () => void getCurrentWindow().close().catch(() => {});
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 border-b border-black/[0.07] bg-[#EEF2F7]/80 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#0B0E14]/82">
+    <header
+      data-glass-plane=""
+      className="sticky top-0 z-30 shrink-0 border-b border-black/[0.07] bg-[#EEF2F7]/80 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#0B0E14]/82"
+    >
       <div className="flex h-[50px] w-full items-center px-3.5 select-none">
         <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
           <img

@@ -405,7 +405,7 @@ export function HeroWifiAdbDialog({
                 </div>
 
                 {visibleRecent.length > 0 && (
-                  <div className="space-y-1.5">
+                  <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between text-xs text-muted">
                       <span>最近连接</span>
                       {visibleRecent.length > 1 && (

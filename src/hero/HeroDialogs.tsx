@@ -188,7 +188,7 @@ export function HeroAddAppDialog({ open, onOpenChange, onSubmit }: HeroAddAppDia
                   className="h-9 shrink-0 [&_svg]:size-3.5"
                 >
                   <FolderOpen />
-                  浏览
+                  选择
                 </Button>
               </div>
 
@@ -213,8 +213,9 @@ export function HeroAddAppDialog({ open, onOpenChange, onSubmit }: HeroAddAppDia
                     const dir = await pickFolder();
                     if (dir) setRepoDir(dir);
                   }}
-                  className="h-9 shrink-0"
+                  className="h-9 shrink-0 [&_svg]:size-3.5"
                 >
+                  <FolderOpen />
                   选择
                 </Button>
               </div>

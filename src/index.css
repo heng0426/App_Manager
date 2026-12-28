@@ -34,6 +34,7 @@
   --surface-secondary: oklch(0.232 0.01 265);
   --surface-tertiary: oklch(0.272 0.011 265);
   --overlay: oklch(0.21 0.01 265);
+  --muted: oklch(0.755 0.014 286);
   --default: oklch(0.268 0.011 265);
   --default-hover: oklch(0.312 0.012 265);
   --fill: oklch(0.238 0.01 265);
@@ -122,6 +123,32 @@ button:focus:not(:focus-visible) {
 [data-ui-style="heroui"] .button--tertiary {
   --button-fg: var(--foreground);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 75%, transparent);
+}
+
+[data-ui-style="heroui"] .button--primary:disabled,
+[data-ui-style="heroui"] .button--primary[data-disabled="true"] {
+  background-color: var(--default);
+  color: var(--muted);
+  opacity: 0.85;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 65%, transparent);
+}
+
+[data-ui-style="heroui"] .button--secondary:disabled,
+[data-ui-style="heroui"] .button--secondary[data-disabled="true"],
+[data-ui-style="heroui"] .button--tertiary:disabled,
+[data-ui-style="heroui"] .button--tertiary[data-disabled="true"] {
+  opacity: 0.62;
+  color: var(--muted);
+}
+
+[data-ui-style="heroui"] .checkbox__control {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 5px;
+}
+
+[data-ui-style="heroui"] .checkbox__control::before {
+  border-radius: inherit;
 }
 
 [data-ui-style="heroui"] .select__trigger--secondary,

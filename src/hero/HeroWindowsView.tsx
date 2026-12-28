@@ -18,7 +18,6 @@ import {
   List,
   Loader2,
   MoreHorizontal,
-  Pencil,
   Play,
   Plus,
   Power,
@@ -104,7 +103,6 @@ interface HeroWindowsViewProps {
   onOpenPath: (path: string) => void;
   onOpenUrl: (url: string) => void;
   onCreateGroup: () => void;
-  onEditGroup: (group: AppGroup) => void;
   onLaunchGroup: (groupId: string) => void;
   onCloseGroup: (groupId: string) => void;
 }
@@ -153,7 +151,6 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
     onOpenPath,
     onOpenUrl,
     onCreateGroup,
-    onEditGroup,
     onLaunchGroup,
     onCloseGroup,
   } = props;
@@ -187,31 +184,41 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
     [allApps, selectedAppId],
   );
 
-  // Fleet telemetry metrics
-  const runningApps = useMemo(() => allApps.filter((a) => a.runtime.state !== 'stopped'), [allApps]);
+  // Fleet telemetry metrics (scoped to active group when inside a scene group)
+  const scopeApps = useMemo(
+    () =>
+      activeGroup
+        ? allApps.filter((a) => activeGroup.appIds.includes(a.app.id))
+        : allApps,
+    [allApps, activeGroup],
+  );
+  const runningApps = useMemo(
+    () => scopeApps.filter((a) => a.runtime.state !== 'stopped'),
+    [scopeApps],
+  );
   const totalMemory = useMemo(
     () => runningApps.reduce((sum, a) => sum + a.runtime.memoryBytes, 0),
     [runningApps],
   );
   const notDeployedApps = useMemo(
-    () => allApps.filter((a) => a.gitBuild.syncState === 'notDeployed'),
-    [allApps],
+    () => scopeApps.filter((a) => a.gitBuild.syncState === 'notDeployed'),
+    [scopeApps],
   );
   const staleApps = useMemo(
     () =>
-      allApps.filter(
+      scopeApps.filter(
         (a) =>
           a.gitBuild.syncState === 'buildBehind' ||
           a.gitBuild.syncState === 'notDeployed' ||
           a.gitBuild.syncState === 'notBuilt',
       ),
-    [allApps],
+    [scopeApps],
   );
   const dirtyApps = useMemo(
-    () => allApps.filter((a) => a.gitBuild.hasRepo && a.gitBuild.dirtyCount > 0),
-    [allApps],
+    () => scopeApps.filter((a) => a.gitBuild.hasRepo && a.gitBuild.dirtyCount > 0),
+    [scopeApps],
   );
-  const probes = useMemo(() => allApps.filter((a) => a.probeStatus.configured), [allApps]);
+  const probes = useMemo(() => scopeApps.filter((a) => a.probeStatus.configured), [scopeApps]);
   const onlineProbes = useMemo(() => probes.filter((a) => a.probeStatus.online), [probes]);
 
   const openContextMenu = useCallback((e: MouseEvent, item: ManagedAppView) => {
@@ -446,7 +453,7 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
                 <div className="text-[11px] leading-4 text-muted">运行中</div>
                 <div className="flex h-6 items-baseline font-mono text-[15px] font-semibold text-foreground tabular-nums">
                   <span>{runningApps.length}</span>
-                  <span className="ml-1 text-xs font-normal text-muted">/ {allApps.length}</span>
+                  <span className="ml-1 text-xs font-normal text-muted">/ {scopeApps.length}</span>
                 </div>
               </div>
               <Activity className={`size-4 shrink-0 ${runningApps.length > 0 ? 'text-success' : 'text-muted/50'}`} />
@@ -497,57 +504,19 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
 
           {/* Search & Actions Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <SearchField
-                variant="secondary"
-                aria-label="搜索 Windows 应用"
-                value={search}
-                onChange={onSearchChange}
-                className="w-full max-w-[240px]"
-              >
-                <SearchField.Group className="h-8.5">
-                  <SearchField.SearchIcon />
-                  <SearchField.Input placeholder="搜索应用、分支或路径..." className="text-xs" />
-                  <SearchField.ClearButton />
-                </SearchField.Group>
-              </SearchField>
-
-              {activeGroup && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onPress={() => onLaunchGroup(activeGroup.id)}
-                    className="[&_svg]:size-3.5"
-                  >
-                    <Play className="fill-current" />
-                    {activeGroup.launchSilent ? '静默启组' : '整组启动'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger-soft"
-                    onPress={() => onCloseGroup(activeGroup.id)}
-                    className="[&_svg]:size-3.5"
-                  >
-                    <Square className="fill-current" />
-                    整组关闭
-                  </Button>
-                  <Tooltip>
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="secondary"
-                      aria-label="编辑分组"
-                      onPress={() => onEditGroup(activeGroup)}
-                      className="[&_svg]:size-3.5"
-                    >
-                      <Pencil />
-                    </Button>
-                    <Tooltip.Content>编辑场景分组</Tooltip.Content>
-                  </Tooltip>
-                </div>
-              )}
-            </div>
+            <SearchField
+              variant="secondary"
+              aria-label="搜索 Windows 应用"
+              value={search}
+              onChange={onSearchChange}
+              className="w-full max-w-[260px]"
+            >
+              <SearchField.Group className="h-8.5">
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder="搜索应用、分支或路径..." className="text-xs" />
+                <SearchField.ClearButton />
+              </SearchField.Group>
+            </SearchField>
 
             <div className="flex shrink-0 items-center gap-2">
               <Tabs
@@ -605,7 +574,7 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
               </Surface>
             </div>
           ) : viewMode === 'list' ? (
-            <div className="divide-y divide-separator">
+            <div className="divide-y divide-separator pb-3">
               {displayApps.map((item) => {
                 const { app, runtime, gitBuild, probeStatus, iconDataUrl, autostartEnabled, isBuilding } =
                   item;
@@ -718,7 +687,7 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
                             >
                               <Chip size="sm" variant="soft" color="warning" className="gap-1 font-mono tabular-nums">
                                 <GitCommitHorizontal className="size-2.5" />
-                                {gitBuild.dirtyCount}
+                                +{gitBuild.dirtyCount}
                               </Chip>
                             </Tooltip.Trigger>
                             <Tooltip.Content>
@@ -754,6 +723,9 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
                           >
                             <Radio className="size-3" />:{probeStatus.port}
                           </span>
+                        )}
+                        {(isRunning || (probeStatus.configured && probeStatus.port)) && gitBuild.branch && (
+                          <span className="shrink-0 opacity-50">·</span>
                         )}
                         {gitBuild.branch && (
                           <span className="min-w-0 truncate font-mono text-[11px] opacity-80">
@@ -874,12 +846,13 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
             </div>
           ) : (
             /* Compact Inset Grid inside Primary Card (Surface variant="secondary", zero card-in-card!) */
-            <div className="grid grid-cols-1 gap-2.5 p-3.5 xl:grid-cols-2">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 p-3.5 pb-4">
               {displayApps.map((item) => {
                 const { app, runtime, gitBuild, probeStatus, iconDataUrl, isBuilding } = item;
                 const isRunning = runtime.state !== 'stopped';
                 const st = runStateHeroMeta(runtime.state);
                 const sync = buildSyncHeroMeta(gitBuild.syncState);
+                const peer = androidByWinId.get(app.id) ?? null;
                 const selected = selectedAppId === app.id;
                 const isDragging = activeId === app.id;
                 const isElevated = isDragging || settlingId === app.id;
@@ -951,18 +924,35 @@ export function HeroWindowsView(props: HeroWindowsViewProps) {
                       </div>
 
                       <div className="flex h-4.5 items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
-                        <span className="truncate font-mono">
+                        <span className="min-w-0 truncate font-mono">
                           {isRunning
-                            ? `${formatBytes(runtime.memoryBytes)}${runtime.uptimeSecs !== null ? ` · ${formatUptime(runtime.uptimeSecs)}` : ''}`
+                            ? `${formatBytes(runtime.memoryBytes)}${runtime.uptimeSecs !== null ? ` · ${formatUptime(runtime.uptimeSecs)}` : ''}${gitBuild.branch ? ` · ${gitBuild.branch}` : ''}`
                             : gitBuild.branch
                               ? `${gitBuild.branch}${gitBuild.commitShort ? ` · ${gitBuild.commitShort}` : ''}`
                               : '就绪'}
                         </span>
-                        {probeStatus.configured && probeStatus.port && (
-                          <span className={`shrink-0 font-mono ${probeStatus.online ? 'text-success' : ''}`}>
-                            :{probeStatus.port}
-                          </span>
-                        )}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {probeStatus.configured && probeStatus.port && (
+                            <span className={`font-mono ${probeStatus.online ? 'text-success' : ''}`}>
+                              :{probeStatus.port}
+                            </span>
+                          )}
+                          {peer && (
+                            <Tooltip>
+                              <Tooltip.Trigger
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onJumpToAndroid(peer.app.id);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-0.5 text-accent hover:underline"
+                              >
+                                <Smartphone className="size-3" />
+                                <span>Android</span>
+                              </Tooltip.Trigger>
+                              <Tooltip.Content>切换到关联 Android 端 ({peer.app.name})</Tooltip.Content>
+                            </Tooltip>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -1240,10 +1230,10 @@ function HeroWindowsInspector({
                 <Button
                   isIconOnly
                   size="sm"
-                  variant="ghost"
+                  variant="danger-soft"
                   aria-label="强制终止"
                   onPress={() => onForceKill(app.id)}
-                  className="text-danger hover:bg-danger/12 [&_svg]:size-3.5"
+                  className="[&_svg]:size-3.5"
                 >
                   <Skull />
                 </Button>
@@ -1292,7 +1282,7 @@ function HeroWindowsInspector({
       </div>
 
       {/* Scrollable Inspector Content */}
-      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4 pb-5">
         {inspectorTab === 'overview' ? (
           <>
             {/* Runtime Telemetry Matrix */}
@@ -1545,8 +1535,8 @@ function HeroWindowsInspector({
               );
             })()}
 
-            {/* Autostart & HengSwDoc */}
-            <Surface variant="secondary" className="divide-y divide-separator rounded-xl p-3.5">
+            {/* Autostart Card */}
+            <Surface variant="secondary" className="rounded-xl p-3.5">
               <SettingSwitchRow
                 label="Windows 开机自启"
                 description={
@@ -1557,13 +1547,18 @@ function HeroWindowsInspector({
                 checked={autostartEnabled}
                 onChange={(checked) => onToggleAutostart(app.id, checked)}
               />
-              {hengDoc && (
-                <div className="flex items-center justify-between gap-2 pt-2.5">
+            </Surface>
+
+            {/* HengSwDoc Card */}
+            {hengDoc && (
+              <Surface variant="secondary" className="space-y-2 rounded-xl p-3.5">
+                <div className="text-[11px] font-medium text-muted">应用配置数据</div>
+                <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-foreground">
+                    <div className="truncate font-mono text-xs font-medium text-foreground">
                       HengSwDoc\{hengDoc.dirName}
                     </div>
-                    <div className="font-mono text-[11px] text-muted tabular-nums">
+                    <div className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
                       {hengDoc.fileCount} 文件 · {formatBytes(hengDoc.totalBytes)}
                     </div>
                   </div>
@@ -1577,8 +1572,8 @@ function HeroWindowsInspector({
                     打开
                   </Button>
                 </div>
-              )}
-            </Surface>
+              </Surface>
+            )}
           </>
         ) : (
           /* Parameter Config Tab */
@@ -1662,33 +1657,34 @@ function HeroWindowsInspector({
                 </div>
               )}
             </div>
-
-            <Separator />
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <Button
-                size="sm"
-                variant="danger-soft"
-                onPress={() => onRemoveApp(item)}
-                className="[&_svg]:size-3.5"
-              >
-                <Trash2 />
-                移除
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                isPending={saving}
-                onPress={() => void handleSave()}
-                className="[&_svg]:size-3.5"
-              >
-                <Save />
-                保存更改
-              </Button>
-            </div>
           </div>
         )}
       </div>
+
+      {/* Pinned Footer for Config Tab */}
+      {inspectorTab === 'config' && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-separator bg-surface px-4 py-3">
+          <Button
+            size="sm"
+            variant="danger-soft"
+            onPress={() => onRemoveApp(item)}
+            className="[&_svg]:size-3.5"
+          >
+            <Trash2 />
+            移除
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            isPending={saving}
+            onPress={() => void handleSave()}
+            className="[&_svg]:size-3.5"
+          >
+            <Save />
+            保存更改
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -1729,7 +1725,7 @@ function HeroWindowsActionCenter({
         <span className="text-[11px] text-muted">点选左侧应用查看详情</span>
       </div>
 
-      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pb-5">
         {/* Pending Sync Queue */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-medium text-muted">
