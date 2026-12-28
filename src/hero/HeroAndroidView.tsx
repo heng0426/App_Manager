@@ -663,7 +663,7 @@ export function HeroAndroidView({
                 <Button
                   isIconOnly
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   isDisabled={refreshing}
                   aria-label="刷新设备与项目"
                   onPress={() => void loadSnapshot(true, false)}
@@ -755,7 +755,7 @@ export function HeroAndroidView({
               </Surface>
             </div>
           ) : (
-            <div className="divide-y divide-separator">
+            <div className="divide-y divide-separator pb-3">
               {orderedApps.map((item) => {
                 const { app, iconDataUrl, gitBuild, deviceState, isBuilding } = item;
                 const sync = androidSyncHeroMeta(gitBuild.syncState);
@@ -854,7 +854,7 @@ export function HeroAndroidView({
                             >
                               <Chip size="sm" variant="soft" color="warning" className="gap-1 font-mono tabular-nums">
                                 <GitCommitHorizontal className="size-2.5" />
-                                {gitBuild.dirtyCount}
+                                +{gitBuild.dirtyCount}
                               </Chip>
                             </Tooltip.Trigger>
                             <Tooltip.Content>有 {gitBuild.dirtyCount} 处未提交改动</Tooltip.Content>
@@ -1325,7 +1325,7 @@ function HeroAndroidInspector({
         </Tabs>
       </div>
 
-      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4 pb-5">
         {tab === 'overview' ? (
           <>
             {/* Version Compare Matrix */}
@@ -1623,22 +1623,23 @@ function HeroAndroidInspector({
                 </Button>
               </div>
             )}
-
-            <Separator />
-
-            <div className="flex items-center justify-between gap-2">
-              <Button size="sm" variant="danger-soft" onPress={() => onRemoveApp(item)} className="[&_svg]:size-3.5">
-                <Trash2 />
-                移除
-              </Button>
-              <Button size="sm" variant="primary" isPending={saving} onPress={() => void handleSave()} className="[&_svg]:size-3.5">
-                <Save />
-                保存配置
-              </Button>
-            </div>
           </div>
         )}
       </div>
+
+      {/* Pinned Footer for Config Tab */}
+      {tab === 'config' && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-separator bg-surface px-4 py-3">
+          <Button size="sm" variant="danger-soft" onPress={() => onRemoveApp(item)} className="[&_svg]:size-3.5">
+            <Trash2 />
+            移除
+          </Button>
+          <Button size="sm" variant="primary" isPending={saving} onPress={() => void handleSave()} className="[&_svg]:size-3.5">
+            <Save />
+            保存配置
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -1676,7 +1677,7 @@ function HeroAndroidOverviewPane({
         <span className="text-[11px] text-muted">点选应用检视详情</span>
       </div>
 
-      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pb-5">
         {/* Active Device Hardware Card */}
         <Surface variant="secondary" className="space-y-2.5 rounded-xl p-3.5">
           <div className="flex items-center justify-between">

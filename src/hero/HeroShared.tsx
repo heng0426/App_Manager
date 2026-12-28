@@ -221,3 +221,111 @@ export function buildStageHeroColor(stage: BuildStage): HeroChipColor {
   if (stage === 'failed' || stage === 'cancelled') return 'danger';
   return 'accent';
 }
+
+function renderInlineMarkdown(text: string, onOpenUrl?: (url: string) => void): ReactNode[] {
+  const tokens: ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      tokens.push(text.slice(lastIdx, match.index));
+    }
+    const raw = match[0];
+    if (raw.startsWith('**') && raw.endsWith('**')) {
+      tokens.push(
+        <strong key={keyIdx++} className="font-semibold text-foreground">
+          {raw.slice(2, -2)}
+        </strong>,
+      );
+    } else if (raw.startsWith('`') && raw.endsWith('`')) {
+      tokens.push(
+        <code
+          key={keyIdx++}
+          className="rounded bg-surface-secondary px-1 py-0.5 font-mono text-[11px] text-foreground"
+        >
+          {raw.slice(1, -1)}
+        </code>,
+      );
+    } else if (raw.startsWith('[')) {
+      const m = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(raw);
+      if (m) {
+        const [, label, href] = m;
+        tokens.push(
+          <button
+            key={keyIdx++}
+            type="button"
+            onClick={() => onOpenUrl?.(href)}
+            className="cursor-pointer text-accent hover:underline"
+          >
+            {label}
+          </button>,
+        );
+      } else {
+        tokens.push(raw);
+      }
+    }
+    lastIdx = match.index + raw.length;
+  }
+
+  if (lastIdx < text.length) {
+    tokens.push(text.slice(lastIdx));
+  }
+  return tokens;
+}
+
+export function ReleaseNotesView({
+  body,
+  onOpenUrl,
+}: {
+  body: string;
+  onOpenUrl?: (url: string) => void;
+}) {
+  const cleaned = body
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\/?(?:details|summary|p|div|span|br\s*\/?)[^>]*>/gi, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim()
+    .slice(0, 3000);
+
+  const lines = cleaned
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l, idx, arr) => l.length > 0 || (idx > 0 && arr[idx - 1].length > 0));
+
+  if (lines.length === 0) return null;
+
+  return (
+    <div className="space-y-1.5 text-[12px] leading-relaxed text-foreground/85">
+      {lines.map((line, idx) => {
+        if (!line) return <div key={idx} className="h-1" />;
+        const hMatch = /^#{1,4}\s+(.+)$/.exec(line);
+        if (hMatch) {
+          return (
+            <div key={idx} className="pt-1 text-[12.5px] font-semibold text-foreground first:pt-0">
+              {renderInlineMarkdown(hMatch[1], onOpenUrl)}
+            </div>
+          );
+        }
+        const liMatch = /^[-*•]\s+(.+)$/.exec(line);
+        if (liMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-0.5">
+              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-muted" />
+              <span className="min-w-0 flex-1 break-words">
+                {renderInlineMarkdown(liMatch[1], onOpenUrl)}
+              </span>
+            </div>
+          );
+        }
+        return (
+          <p key={idx} className="m-0 break-words text-muted">
+            {renderInlineMarkdown(line, onOpenUrl)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}

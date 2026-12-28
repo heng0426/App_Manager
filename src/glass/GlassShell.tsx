@@ -134,6 +134,9 @@ export function GlassShell(props: AppShellProps) {
     setContextMenu({ x: e.clientX, y: e.clientY, item });
   }, []);
 
+  const isWindowsSection =
+    nav.kind === 'all' || nav.kind === 'running' || nav.kind === 'group';
+
   return (
     <div className="app-ambient-bg flex h-screen w-screen flex-col overflow-hidden text-[#1D1D1F] dark:text-[#F3F5F9]">
       <TitleBar
@@ -305,7 +308,7 @@ export function GlassShell(props: AppShellProps) {
 
       {/* Drawers */}
       <AppDetailDrawer
-        item={selectedApp}
+        item={isWindowsSection ? selectedApp : null}
         pairedAndroid={selectedApp ? (androidByWinId.get(selectedApp.app.id) ?? null) : null}
         hasOnlineAndroidDevice={hasOnlineAndroidDevice}
         isDark={isDark}

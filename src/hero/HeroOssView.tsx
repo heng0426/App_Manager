@@ -50,6 +50,7 @@ import { HeroOssInstallDialog, HeroOssTransferDialog } from '@/hero/HeroOssDialo
 import { HeroSelect } from '@/hero/HeroSelect';
 import {
   HeroContextMenu,
+  ReleaseNotesView,
   SettingSwitchRow,
   ossInstallKindHeroColor,
   type HeroMenuEntry,
@@ -629,11 +630,11 @@ export function HeroOssView({
                   aria-label="搜索开源软件"
                   value={search}
                   onChange={setSearch}
-                  className="min-w-[150px] flex-1 sm:max-w-[210px]"
+                  className="min-w-[130px] flex-1 sm:max-w-[200px]"
                 >
                   <SearchField.Group className="h-8.5">
                     <SearchField.SearchIcon />
-                    <SearchField.Input placeholder="搜索名称、仓库或标签..." className="text-xs" />
+                    <SearchField.Input placeholder="搜索开源软件..." className="text-xs" />
                     <SearchField.ClearButton />
                   </SearchField.Group>
                 </SearchField>
@@ -650,15 +651,14 @@ export function HeroOssView({
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
                   <Tooltip>
                     <Button
-                      isIconOnly
                       size="sm"
                       variant="secondary"
                       isDisabled={Boolean(snapshot?.scanning)}
-                      aria-label="扫描本机"
                       onPress={() => void handleScan()}
-                      className="[&_svg]:size-3.5"
+                      className="px-2.5 [&_svg]:size-3.5"
                     >
                       {snapshot?.scanning ? <Loader2 className="animate-spin" /> : <ScanSearch />}
+                      扫描
                     </Button>
                     <Tooltip.Content>扫描本机开源软件</Tooltip.Content>
                   </Tooltip>
@@ -667,7 +667,7 @@ export function HeroOssView({
                     variant="secondary"
                     isDisabled={Boolean(snapshot?.checkingUpdates) || apps.length === 0}
                     onPress={() => void handleCheckAllUpdates()}
-                    className="[&_svg]:size-3.5"
+                    className="px-2.5 [&_svg]:size-3.5"
                   >
                     <RefreshCw className={snapshot?.checkingUpdates ? 'animate-spin' : undefined} />
                     查更新
@@ -676,7 +676,7 @@ export function HeroOssView({
                     size="sm"
                     variant="secondary"
                     onPress={() => setTransferOpen(true)}
-                    className="[&_svg]:size-3.5"
+                    className="px-2.5 [&_svg]:size-3.5"
                   >
                     <ArrowLeftRight />
                     清单
@@ -685,7 +685,7 @@ export function HeroOssView({
                     size="sm"
                     variant="primary"
                     onPress={() => setInstallOpen(true)}
-                    className="[&_svg]:size-3.5"
+                    className="px-2.5 [&_svg]:size-3.5"
                   >
                     <Plus />
                     安装
@@ -753,7 +753,7 @@ export function HeroOssView({
                   </Surface>
                 </div>
               ) : (
-                <div className="divide-y divide-separator">
+                <div className="divide-y divide-separator pb-3">
                   {displayApps.map((item) => {
                     const {
                       app,
@@ -1261,7 +1261,7 @@ function HeroOssInspector({
         </Tabs>
       </div>
 
-      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-3.5 overflow-x-hidden overflow-y-auto p-4 pb-5">
         {tab === 'release' ? (
           <>
             {item.repoInfo?.description && (
@@ -1434,9 +1434,9 @@ function HeroOssInspector({
                     )}
                     <Button
                       size="sm"
-                      variant="ghost"
+                      variant="secondary"
                       onPress={() => onOpenUrl(item.latestRelease!.htmlUrl)}
-                      className="h-7 px-2 text-xs [&_svg]:size-3"
+                      className="h-7 px-2.5 text-xs [&_svg]:size-3"
                     >
                       <ExternalLink />
                       Release
@@ -1444,8 +1444,8 @@ function HeroOssInspector({
                   </div>
 
                   {item.latestRelease.body && (
-                    <ScrollShadow className="max-h-44 rounded-xl bg-surface p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted">
-                      {item.latestRelease.body.slice(0, 2000)}
+                    <ScrollShadow className="max-h-48 rounded-xl bg-surface p-3">
+                      <ReleaseNotesView body={item.latestRelease.body} onOpenUrl={onOpenUrl} />
                     </ScrollShadow>
                   )}
                 </>
@@ -1579,33 +1579,34 @@ function HeroOssInspector({
                 />
               )}
             </Surface>
-
-            <Separator />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Button size="sm" variant="tertiary" onPress={() => void onRemoveRecord(item.app.id)}>
-                  移出列表
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger-soft"
-                  isDisabled={Boolean(item.activeTask)}
-                  onPress={() => setUninstallConfirmOpen(true)}
-                  className="[&_svg]:size-3.5"
-                >
-                  <Trash2 />
-                  卸载
-                </Button>
-              </div>
-              <Button size="sm" variant="primary" isPending={saving} onPress={() => void handleSave()} className="[&_svg]:size-3.5">
-                <Save />
-                保存
-              </Button>
-            </div>
           </div>
         )}
       </div>
+
+      {/* Pinned Footer for Config Tab */}
+      {tab === 'config' && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-separator bg-surface px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="tertiary" onPress={() => void onRemoveRecord(item.app.id)}>
+              移出列表
+            </Button>
+            <Button
+              size="sm"
+              variant="danger-soft"
+              isDisabled={Boolean(item.activeTask)}
+              onPress={() => setUninstallConfirmOpen(true)}
+              className="[&_svg]:size-3.5"
+            >
+              <Trash2 />
+              卸载
+            </Button>
+          </div>
+          <Button size="sm" variant="primary" isPending={saving} onPress={() => void handleSave()} className="[&_svg]:size-3.5">
+            <Save />
+            保存
+          </Button>
+        </div>
+      )}
 
       <HeroConfirmDialog
         open={uninstallConfirmOpen}
@@ -1677,7 +1678,7 @@ function HeroOssOverviewPane({
         <span className="text-[11px] text-muted">点选软件查看 Release</span>
       </div>
 
-      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4">
+      <div className="scroll-stable min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pb-5">
         <div className="grid grid-cols-3 gap-2">
           <Surface variant="secondary" className="rounded-xl px-2.5 py-2">
             <div className="text-[10.5px] text-muted">安装器版</div>
@@ -1890,7 +1891,7 @@ function HeroOssCandidateList({
                     {ossInstallKindLabel(c.installKind)}
                   </Chip>
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   {c.installDir && (
                     <button
                       type="button"
@@ -1901,6 +1902,7 @@ function HeroOssCandidateList({
                       <span className="truncate">{c.installDir}</span>
                     </button>
                   )}
+                  {c.installDir && c.publisher && <span className="opacity-50">·</span>}
                   {c.publisher && <span className="truncate">{c.publisher}</span>}
                 </div>
               </div>
