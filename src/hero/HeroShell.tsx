@@ -917,7 +917,7 @@ export function HeroShell(props: AppShellProps) {
                 />
               ) : nav.kind === 'settings' ? (
                 <HeroSettingsView
-                  appVersion={snapshot.appVersion || '1.8.0'}
+                  appVersion={snapshot.appVersion || '1.8.1'}
                   settings={snapshot.settings}
                   uiStyle={uiStyle}
                   onChangeUiStyle={onChangeUiStyle}

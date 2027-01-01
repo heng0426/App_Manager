@@ -866,7 +866,27 @@ export function HeroOssView({
                           </div>
 
                           <div className="flex h-4.5 min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap text-[11.5px] text-muted">
-                            <span className="min-w-0 truncate font-mono text-[11px]">{app.repoFullName}</span>
+                            <Tooltip>
+                              <Tooltip.Trigger
+                                data-no-drag="true"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenUrl(`https://github.com/${app.repoFullName}`);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onOpenUrl(`https://github.com/${app.repoFullName}`);
+                                  }
+                                }}
+                                className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 font-mono text-[11px] transition-colors hover:text-accent hover:underline"
+                              >
+                                <span className="min-w-0 truncate">{app.repoFullName}</span>
+                                <ExternalLink className="size-2.5 shrink-0 opacity-65" />
+                              </Tooltip.Trigger>
+                              <Tooltip.Content>打开 GitHub 仓库 {app.repoFullName}</Tooltip.Content>
+                            </Tooltip>
                             {repoInfo && repoInfo.stars > 0 && (
                               <span className="inline-flex shrink-0 items-center gap-0.5 font-mono tabular-nums">
                                 <Star className="size-3 text-warning" />
@@ -1043,7 +1063,27 @@ export function HeroOssView({
                           </div>
 
                           <div className="flex h-4.5 items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
-                            <span className="min-w-0 truncate font-mono">{app.repoFullName}</span>
+                            <Tooltip>
+                              <Tooltip.Trigger
+                                data-no-drag="true"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenUrl(`https://github.com/${app.repoFullName}`);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onOpenUrl(`https://github.com/${app.repoFullName}`);
+                                  }
+                                }}
+                                className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 font-mono transition-colors hover:text-accent hover:underline"
+                              >
+                                <span className="min-w-0 truncate">{app.repoFullName}</span>
+                                <ExternalLink className="size-2.5 shrink-0 opacity-65" />
+                              </Tooltip.Trigger>
+                              <Tooltip.Content>打开 GitHub 仓库 {app.repoFullName}</Tooltip.Content>
+                            </Tooltip>
                             <div className="flex shrink-0 items-center gap-1.5">
                               {repoInfo && repoInfo.stars > 0 && (
                                 <span className="inline-flex items-center gap-0.5 font-mono">
